@@ -46,6 +46,10 @@ from app.services.failure_probability_service import (
     predict_failure_probability
 )
 
+from app.services.health_service import (
+    assess_vehicle_component
+)
+
 from ml.prediction.rul_predictor import predict_rul
 
 
@@ -989,3 +993,18 @@ def predict_failure_probability_endpoint(
         "risk_level": risk_level,
         "created_at": failure_record.created_at
     }
+
+
+@app.post(
+    "/health-assessment/{vehicle_id}/{component_id}"
+)
+def health_assessment_endpoint(
+    vehicle_id: int,
+    component_id: int,
+    db: Session = Depends(get_db)
+):
+    return assess_vehicle_component(
+        db=db,
+        vehicle_id=vehicle_id,
+        component_id=component_id
+    )

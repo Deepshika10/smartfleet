@@ -18,6 +18,7 @@ from app.models.digital_twin import DigitalTwinState
 from app.models.prediction import RULPrediction
 from app.models.uncertainty import RULUncertainty
 from app.models.failure_probability import FailureProbability
+from app.models.health_assessment import HealthAssessment
 
 print("Creating database tables...")
 
