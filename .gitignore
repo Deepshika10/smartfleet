@@ -1,0 +1,23 @@
+# Python virtual environment
+venv/
+.venv/
+
+# Python cache
+__pycache__/
+*.pyc
+
+# Large ML model files
+*.pkl
+*.h5
+*.keras
+*.pt
+*.pth
+
+# Environment variables
+.env
+
+# Node modules
+node_modules/
+
+# Logs
+*.log*.pkl
