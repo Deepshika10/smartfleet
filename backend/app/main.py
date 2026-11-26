@@ -9,7 +9,7 @@ if backend_dir not in sys.path:
 if project_root not in sys.path:
     sys.path.insert(0, project_root)
 
-from fastapi import FastAPI, Depends, HTTPException
+from fastapi import FastAPI, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 from sqlalchemy import text
 
@@ -48,6 +48,14 @@ from app.services.failure_probability_service import (
 
 from app.services.health_service import (
     assess_vehicle_component
+)
+
+from app.schemas.maintenance import RecommendationStatusUpdate
+from app.services.maintenance_service import (
+    get_latest_schedule,
+    get_pair_recommendations,
+    run_fleet_schedule,
+    update_recommendation_status,
 )
 
 from ml.prediction.rul_predictor import predict_rul
@@ -169,6 +177,14 @@ def create_component(
             "current_status": new_component.current_status
         }
     }
+
+
+@app.get("/vehicles")
+def get_vehicles(
+    db: Session = Depends(get_db)
+):
+
+    return db.query(Vehicle).all()
 
 
 @app.get("/components")
@@ -1007,4 +1023,60 @@ def health_assessment_endpoint(
         db=db,
         vehicle_id=vehicle_id,
         component_id=component_id
+    )
+
+
+@app.post(
+    "/maintenance-schedule/run"
+)
+def run_maintenance_schedule(
+    stale_seconds: int = Query(600, ge=1, description="Assessment age limit in seconds"),
+    grace_seconds: int = Query(120, ge=0, description="Grace period for newer sensor data"),
+    db: Session = Depends(get_db)
+):
+    return run_fleet_schedule(
+        db=db,
+        stale_seconds=stale_seconds,
+        grace_seconds=grace_seconds
+    )
+
+
+@app.get(
+    "/maintenance-schedule/latest"
+)
+def get_latest_maintenance_schedule(
+    db: Session = Depends(get_db)
+):
+    return get_latest_schedule(db=db)
+
+
+@app.get(
+    "/maintenance-schedule/{vehicle_id}/{component_id}"
+)
+def get_maintenance_recommendations(
+    vehicle_id: int,
+    component_id: int,
+    history: bool = Query(False, description="Return full recommendation history"),
+    db: Session = Depends(get_db)
+):
+    return get_pair_recommendations(
+        db=db,
+        vehicle_id=vehicle_id,
+        component_id=component_id,
+        history=history
+    )
+
+
+@app.patch(
+    "/maintenance-schedule/{recommendation_id}/status"
+)
+def update_maintenance_recommendation_status(
+    recommendation_id: int,
+    payload: RecommendationStatusUpdate,
+    db: Session = Depends(get_db)
+):
+    return update_recommendation_status(
+        db=db,
+        recommendation_id=recommendation_id,
+        new_status=payload.status
     )

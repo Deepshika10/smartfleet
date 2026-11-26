@@ -1,0 +1,44 @@
+{
+  "defaults": {
+    "interval": 5,
+    "twin_interval": 15,
+    "prediction_interval": 60,
+    "status_interval": 15,
+    "request_timeout": 30,
+    "seed": 42
+  },
+  "vehicles": [
+    {
+      "vehicle_id": "LIVE-FLEET-01",
+      "vehicle_model": "CityHatch",
+      "manufacture_year": 2023,
+      "profile": "light",
+      "start_thickness_mm": 9.5,
+      "start_mileage_km": 15000.0
+    },
+    {
+      "vehicle_id": "LIVE-FLEET-02",
+      "vehicle_model": "Sedan",
+      "manufacture_year": 2022,
+      "profile": "moderate",
+      "start_thickness_mm": 8.0,
+      "start_mileage_km": 30000.0
+    },
+    {
+      "vehicle_id": "LIVE-FLEET-03",
+      "vehicle_model": "SUV",
+      "manufacture_year": 2021,
+      "profile": "heavy",
+      "start_thickness_mm": 6.5,
+      "start_mileage_km": 52000.0
+    },
+    {
+      "vehicle_id": "LIVE-FLEET-04",
+      "vehicle_model": "Taxi",
+      "manufacture_year": 2020,
+      "profile": "aggressive",
+      "start_thickness_mm": 5.5,
+      "start_mileage_km": 68000.0
+    }
+  ]
+}

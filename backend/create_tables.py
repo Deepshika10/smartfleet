@@ -19,6 +19,7 @@ from app.models.prediction import RULPrediction
 from app.models.uncertainty import RULUncertainty
 from app.models.failure_probability import FailureProbability
 from app.models.health_assessment import HealthAssessment
+from app.models.maintenance_recommendation import MaintenanceRecommendation
 
 print("Creating database tables...")
 

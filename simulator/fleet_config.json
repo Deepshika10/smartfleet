@@ -1,0 +1,85 @@
+{
+  "vehicles": [
+    {
+      "vehicle_id": "SIM-FLEET-01",
+      "vehicle_model": "CityHatch",
+      "profile": "light",
+      "start_thickness_mm": 10.0,
+      "start_mileage_km": 12000.0,
+      "num_readings": 30
+    },
+    {
+      "vehicle_id": "SIM-FLEET-02",
+      "vehicle_model": "CityHatch",
+      "profile": "light",
+      "start_thickness_mm": 9.6,
+      "start_mileage_km": 18000.0,
+      "num_readings": 30
+    },
+    {
+      "vehicle_id": "SIM-FLEET-03",
+      "vehicle_model": "Sedan",
+      "profile": "moderate",
+      "start_thickness_mm": 9.0,
+      "start_mileage_km": 25000.0,
+      "num_readings": 30
+    },
+    {
+      "vehicle_id": "SIM-FLEET-04",
+      "vehicle_model": "Sedan",
+      "profile": "moderate",
+      "start_thickness_mm": 8.2,
+      "start_mileage_km": 32000.0,
+      "num_readings": 30
+    },
+    {
+      "vehicle_id": "SIM-FLEET-05",
+      "vehicle_model": "SUV",
+      "profile": "moderate",
+      "start_thickness_mm": 7.4,
+      "start_mileage_km": 41000.0,
+      "num_readings": 30
+    },
+    {
+      "vehicle_id": "SIM-FLEET-06",
+      "vehicle_model": "SUV",
+      "profile": "heavy",
+      "start_thickness_mm": 7.0,
+      "start_mileage_km": 48000.0,
+      "num_readings": 30
+    },
+    {
+      "vehicle_id": "SIM-FLEET-07",
+      "vehicle_model": "Pickup",
+      "profile": "heavy",
+      "start_thickness_mm": 6.2,
+      "start_mileage_km": 56000.0,
+      "num_readings": 30
+    },
+    {
+      "vehicle_id": "SIM-FLEET-08",
+      "vehicle_model": "Taxi",
+      "profile": "aggressive",
+      "start_thickness_mm": 6.0,
+      "start_mileage_km": 62000.0,
+      "num_readings": 35
+    },
+    {
+      "vehicle_id": "SIM-FLEET-09",
+      "vehicle_model": "Taxi",
+      "profile": "aggressive",
+      "start_thickness_mm": 5.2,
+      "start_mileage_km": 71000.0,
+      "num_readings": 35
+    },
+    {
+      "vehicle_id": "SIM-FLEET-10",
+      "vehicle_model": "Van",
+      "profile": "moderate",
+      "start_thickness_mm": 9.2,
+      "start_mileage_km": 20000.0,
+      "num_readings": 10,
+      "insufficient_data": true
+    }
+  ]
+}
