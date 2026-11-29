@@ -17,6 +17,7 @@ import { EmptyState } from '../components/ui/EmptyState';
 import { Loading } from '../components/ui/Loading';
 import { PageHeader } from '../components/ui/PageHeader';
 import { StatusBadge } from '../components/ui/StatusBadge';
+import { parseUtcDate } from '../utils/formatters';
 import { NotificationDetailDrawer } from '../components/notifications/NotificationDetailDrawer';
 
 const SEVERITY_ORDER = ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW', 'INFO'];
@@ -284,7 +285,7 @@ export default function NotificationsPage() {
                           <td className="py-2">{n.vehicle_id ?? '—'} / {n.component_id ?? '—'}</td>
                           <td className="py-2">{n.status}</td>
                           <td className="py-2">{n.occurrence_count}</td>
-                          <td className="py-2">{n.last_seen ? new Date(n.last_seen).toLocaleString() : '—'}</td>
+                          <td className="py-2">{n.last_seen ? parseUtcDate(n.last_seen)?.toLocaleString() ?? '—' : '—'}</td>
                           <td className="py-2">
                             <div className="flex items-center gap-1">
                               <button type="button" onClick={() => setDetail(n)} className="rounded px-2 py-1 text-xs text-blue-600 hover:bg-blue-50 dark:text-blue-400 dark:hover:bg-blue-950/40">View</button>

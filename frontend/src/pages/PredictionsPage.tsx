@@ -6,6 +6,8 @@ import { useVehicles } from '../hooks/useVehicles';
 import {
   useExplainLstm,
   useFailureProbability,
+  usePersistedFailureProbability,
+  usePersistedRulUncertainty,
   usePredictLstm,
 } from '../hooks/usePredictions';
 import type { FailureProbabilityResult, LstmPredictionResult, ShapExplanationResult } from '../types/predictions';
@@ -50,10 +52,13 @@ export default function PredictionsPage() {
   const [fullStep, setFullStep] = useState<string | null>(null);
   const [pipelineError, setPipelineError] = useState<string | null>(null);
   const [pipelineSuccess, setPipelineSuccess] = useState(false);
+  const [lstmRan, setLstmRan] = useState(false);
 
   const predictLstm = usePredictLstm();
   const failureProb = useFailureProbability();
   const explainShap = useExplainLstm();
+  const persistedUncertainty = usePersistedRulUncertainty(effectiveVehicleId, effectiveComponentId);
+  const persistedFailure = usePersistedFailureProbability(effectiveVehicleId, effectiveComponentId);
 
   // Clear results when selection changes
   useEffect(() => {
@@ -63,6 +68,7 @@ export default function PredictionsPage() {
     setFullStep(null);
     setPipelineError(null);
     setPipelineSuccess(false);
+    setLstmRan(false);
     predictLstm.reset();
     failureProb.reset();
     explainShap.reset();
@@ -83,6 +89,43 @@ export default function PredictionsPage() {
     setSearchParams(params, { replace: true });
   };
 
+  // Load persisted results without running inference.
+  useEffect(() => {
+    if (lstmResult) return;
+    const rows = persistedUncertainty.data;
+    if (rows && rows.length > 0) {
+      const r = rows[0];
+      setLstmResult({
+        prediction_id: r.id,
+        vehicle_id: r.vehicle_id,
+        component_id: r.component_id,
+        model: r.model_name,
+        uncertainty_method: r.uncertainty_method,
+        predicted_rul_days: r.predicted_rul,
+        uncertainty_days: r.uncertainty,
+        lower_bound_days: r.lower_bound,
+        upper_bound_days: r.upper_bound,
+        mc_samples: 0,
+      });
+    }
+  }, [persistedUncertainty.data, effectiveVehicleId, effectiveComponentId, lstmResult]);
+
+  useEffect(() => {
+    if (failureResult || lstmRan) return;
+    const rows = persistedFailure.data;
+    if (rows && rows.length > 0) {
+      const r = rows[0];
+      setFailureResult({
+        vehicle_id: r.vehicle_id,
+        component_id: r.component_id,
+        predicted_rul: r.predicted_rul,
+        uncertainty: r.uncertainty,
+        failure_probability: r.failure_probability,
+        risk_level: r.risk_level,
+      });
+    }
+  }, [persistedFailure.data, effectiveVehicleId, effectiveComponentId, failureResult, lstmRan]);
+
   const runLstm = async () => {
     if (effectiveVehicleId === null || effectiveComponentId === null) return;
     setPipelineError(null);
@@ -93,6 +136,8 @@ export default function PredictionsPage() {
         componentId: effectiveComponentId,
       });
       setLstmResult(res);
+      setLstmRan(true);
+      setFailureResult(null);
     } catch (e) {
       setPipelineError(e instanceof Error ? e.message : 'LSTM prediction failed');
     }
@@ -139,6 +184,8 @@ export default function PredictionsPage() {
         componentId: effectiveComponentId,
       });
       setLstmResult(lstm);
+      setLstmRan(true);
+      setFailureResult(null);
       setFullStep('Step 2/3 — Calculating failure probability');
       const failure = await failureProb.mutateAsync({
         vehicleId: effectiveVehicleId,

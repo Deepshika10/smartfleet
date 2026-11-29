@@ -31,7 +31,7 @@ export function PredictionOverviewCards({ lstm, failure }: PredictionOverviewCar
           {lstm ? `${formatNumber(lstm.predicted_rul_days)} days` : '—'}
         </p>
         <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-          {lstm ? `${lstm.model} · MC Dropout (${lstm.mc_samples} samples)` : 'Run LSTM prediction'}
+          {lstm ? `${lstm.model} · ${lstm.mc_samples ? `MC Dropout (${lstm.mc_samples} samples)` : 'Persisted result'}` : 'Run LSTM prediction'}
         </p>
         {lstm && <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Prediction ID: {lstm.prediction_id}</p>}
       </Card>

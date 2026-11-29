@@ -1,0 +1,1162 @@
+SMARTFLEET — COMPLETE DEMO AND TECHNICAL EXPLANATION GUIDE
+=========================================================
+
+Created for final-year project demonstration and viva preparation.
+This document explains the implemented SmartFleet system based on the actual repository.
+It separates implemented functionality from planned/future functionality.
+
+=========================================================
+1. PROJECT OVERVIEW
+=========================================================
+
+Full project name:
+SmartFleet: Agentic Digital Twin Platform for Predictive Vehicle Maintenance
+
+What SmartFleet does in simple words:
+SmartFleet is a predictive maintenance platform for vehicles. It collects sensor-like
+telemetry from vehicle components (currently brake pads), stores it in PostgreSQL,
+creates a Digital Twin of the component, predicts remaining useful life (RUL),
+estimates uncertainty, calculates failure probability, explains predictions using
+SHAP, assesses component health, schedules maintenance, forecasts costs, optimizes
+vendors, creates procurement requests, and generates notifications.
+
+Problem we are solving:
+Vehicle components such as brake pads wear out over time. If maintenance is done
+too late, a component can fail and cause safety risks, downtime, and expensive
+repairs. If maintenance is done too early, healthy parts are replaced
+unnecessarily, increasing cost. SmartFleet tries to predict the right time to
+maintain or replace a component.
+
+Main objectives:
+1. Collect and store vehicle/component telemetry.
+2. Maintain a Digital Twin of each component.
+3. Predict remaining useful life (RUL).
+4. Estimate prediction uncertainty.
+5. Calculate failure probability.
+6. Explain AI predictions.
+7. Assess component health.
+8. Recommend maintenance priority and schedule.
+9. Forecast maintenance costs.
+10. Optimize vendor selection.
+11. Create procurement requests.
+12. Generate notifications.
+13. Provide a dashboard for operators.
+
+Real-world applications:
+- Fleet management for taxis, delivery vehicles, buses, rental cars, and logistics fleets.
+- Predictive maintenance for brake pads, tires, batteries, engines, and other components.
+- Maintenance budgeting and spare-parts planning.
+- Vendor comparison and procurement support.
+
+Target users:
+- Fleet managers.
+- Maintenance engineers.
+- Operations managers.
+- Procurement teams.
+- System administrators.
+
+30-second explanation:
+"SmartFleet is a predictive maintenance platform for vehicle fleets. It collects
+brake-pad telemetry, maintains a Digital Twin, predicts remaining useful life using
+LSTM, estimates uncertainty with Monte Carlo Dropout, calculates failure
+probability, explains predictions with SHAP, and then supports maintenance
+scheduling, cost forecasting, vendor optimization, procurement, and notifications
+through a React dashboard."
+
+1-minute explanation:
+"SmartFleet is an AI-powered predictive maintenance system. It simulates and
+stores brake-pad sensor data, including temperature, thickness, braking frequency,
+and mileage. A Digital Twin tracks the current component state. The system uses
+an LSTM model to predict remaining useful life and Monte Carlo Dropout to estimate
+uncertainty. It calculates the probability of failure within a 30-day horizon and
+uses SHAP to explain which features influenced the prediction. A deterministic
+Health Assessment Agent converts these results into health statuses such as
+HEALTHY, GOOD, WARNING, and CRITICAL. A Maintenance Scheduling Agent ranks
+components by urgency. Additional modules forecast costs, optimize vendors, create
+procurement requests, and generate notifications. The React dashboard lets users
+inspect telemetry, predictions, maintenance, costs, vendors, procurement, and
+alerts."
+
+2-minute project introduction:
+"SmartFleet is an Agentic Digital Twin platform for predictive vehicle
+maintenance. In traditional maintenance, components are either replaced after
+failure or replaced on fixed schedules. Both approaches waste money or create
+safety risks. SmartFleet instead predicts when a component is likely to need
+attention.
+
+The current implementation focuses on brake pads. A simulator generates realistic
+telemetry: temperature, pad thickness, braking frequency, and mileage. These
+readings are stored in PostgreSQL. A Digital Twin maintains the latest component
+state, including health score, degradation rate, and current sensor values.
+
+The AI layer uses an LSTM model trained on sequences of 20 sensor readings to
+predict Remaining Useful Life in days. Monte Carlo Dropout runs the model 100
+times with dropout enabled to estimate uncertainty and calculate lower and upper
+bounds. Failure probability is calculated as the probability that the actual RUL
+is below a 30-day failure horizon. SHAP explains which input features influenced
+the LSTM prediction.
+
+The Health Assessment Agent combines RUL, failure probability, uncertainty,
+Digital Twin status, and sensor evidence into a transparent health status:
+HEALTHY, GOOD, WARNING, or CRITICAL. It also generates a confidence level and
+reasoning. The Maintenance Scheduling Agent ranks components across the fleet by
+urgency and recommends maintenance windows.
+
+Additional modules provide cost forecasting over 30/60/90 days, vendor
+optimization using price, stock, delivery time, rating, and warranty, procurement
+request generation with human approval, and notification generation for important
+events.
+
+The React dashboard provides pages for fleet monitoring, predictions,
+maintenance, costs, vendors, procurement, notifications, and simulator control.
+The simulator can generate telemetry for one selected vehicle at a time and update
+the Digital Twin explicitly. Expensive ML and decision workflows remain explicit
+user actions, not automatic background processes.
+
+In short, SmartFleet demonstrates a complete predictive maintenance pipeline from
+sensor telemetry to maintenance decisions and procurement support."
+
+=========================================================
+2. PROBLEM STATEMENT AND MOTIVATION
+=========================================================
+
+Traditional reactive maintenance:
+- A component is repaired or replaced only after it fails.
+- This can cause breakdowns, safety risks, towing costs, and downtime.
+
+Preventive maintenance:
+- Components are replaced based on fixed mileage or time intervals.
+- This avoids some failures but may replace parts that are still healthy.
+
+Predictive maintenance:
+- Uses current and historical condition data to predict when a component is likely
+  to need attention.
+- Aims to maintain just before failure, reducing downtime and unnecessary
+  replacement.
+
+Condition-based maintenance:
+- Uses sensor condition indicators to decide maintenance.
+- Similar to predictive maintenance, but predictive maintenance also uses
+  forecasting models such as RUL.
+
+Why SmartFleet is useful:
+- Predicts remaining useful life instead of relying only on fixed schedules.
+- Estimates uncertainty, so users know how reliable the prediction is.
+- Calculates failure probability within a defined horizon.
+- Explains AI predictions using SHAP.
+- Converts predictions into health status and maintenance priority.
+- Supports fleet-level ranking, cost forecasting, vendor comparison, procurement,
+  and notifications.
+
+=========================================================
+3. PROPOSED SMARTFLEET SOLUTION
+=========================================================
+
+Complete workflow:
+
+Synthetic telemetry generation
+    -> Sensor reading ingestion
+    -> PostgreSQL storage
+    -> Digital Twin update
+    -> LSTM RUL prediction
+    -> Monte Carlo Dropout uncertainty
+    -> Failure probability calculation
+    -> SHAP explainability
+    -> Health Assessment
+    -> Maintenance Scheduling
+    -> Cost Forecasting
+    -> Vendor Optimization
+    -> Procurement Requests
+    -> Notifications
+    -> Dashboard display
+
+Step-by-step:
+1. The simulator generates brake-pad telemetry.
+2. The backend validates and stores each reading in PostgreSQL.
+3. The Digital Twin is updated from the latest reading.
+4. The LSTM model predicts remaining useful life from the last 20 readings.
+5. Monte Carlo Dropout generates 100 predictions to estimate uncertainty.
+6. Failure probability estimates the chance of failure within 30 days.
+7. SHAP explains which features influenced the LSTM prediction.
+8. The Health Assessment Agent converts these values into a health status.
+9. The Maintenance Scheduling Agent ranks components by urgency.
+10. Cost forecasting estimates maintenance cost over 30/60/90 days.
+11. Vendor optimization ranks vendors for required maintenance.
+12. Procurement generates approval-based purchase requests.
+13. Notifications alert users to important events.
+14. The dashboard displays all results.
+
+Text architecture diagram:
+
+[Simulator / Telemetry]
+        |
+        v
+[FastAPI REST API]
+        |
+        v
+[PostgreSQL Database]
+        |
+        +--> [Digital Twin]
+        +--> [LSTM RUL Prediction]
+        +--> [Monte Carlo Dropout Uncertainty]
+        +--> [Failure Probability]
+        +--> [SHAP Explainability]
+        +--> [Health Assessment]
+        +--> [Maintenance Scheduling]
+        +--> [Cost Forecasting]
+        +--> [Vendor Optimization]
+        +--> [Procurement]
+        +--> [Notifications]
+        |
+        v
+[React Dashboard]
+
+=========================================================
+4. COMPLETE SYSTEM ARCHITECTURE
+=========================================================
+
+Data acquisition layer:
+- Telemetry fields actually used: temperature, thickness, braking_frequency, mileage, timestamp.
+- Data is generated by the Python simulator and sent to FastAPI.
+- The backend validates vehicle and component IDs before storing.
+
+Backend layer:
+- FastAPI provides REST endpoints.
+- Pydantic schemas validate input.
+- SQLAlchemy ORM handles database operations.
+- Services contain business logic.
+- ML modules are called from endpoints when explicitly triggered.
+
+Database layer:
+- PostgreSQL stores all persisted data.
+- SQLAlchemy declarative base is used.
+- Tables are created using `backend/create_tables.py`.
+
+Digital Twin layer:
+- A Digital Twin is a virtual representation of a physical component.
+- SmartFleet stores the latest component state: health score, degradation rate, temperature, thickness, braking frequency, mileage, status, and last updated time.
+- It is updated explicitly from the latest sensor reading.
+
+AI/ML layer:
+- Random Forest baseline for simple RUL prediction.
+- LSTM for sequence-based RUL prediction.
+- Monte Carlo Dropout for uncertainty.
+- Failure probability calculation.
+- SHAP for explainability.
+
+Frontend layer:
+- React 18 + Vite + TypeScript.
+- Tailwind CSS for styling.
+- React Router for pages.
+- Axios for API calls.
+- TanStack Query for caching and mutations.
+- Lucide icons.
+- Custom SVG/CSS visualizations.
+- Light/dark theme support.
+
+Complete data flow:
+Simulator -> POST /sensor-readings -> PostgreSQL -> Digital Twin update -> LSTM prediction ->
+Monte Carlo Dropout -> failure probability -> SHAP -> health assessment -> maintenance ->
+cost/vendor/procurement/notifications -> dashboard.
+
+=========================================================
+5. DETAILED EXPLANATION OF EVERY MODULE
+=========================================================
+
+A. Fleet and Vehicle Management
+- Vehicles are stored in the `vehicles` table.
+- Components are stored in the `components` table.
+- A component belongs to a vehicle through `component.vehicle_id -> vehicles.id`.
+- The current demo has 4 vehicles and 4 Brake Pad components.
+- Vehicle IDs used in the demo: LIVE-FLEET-01, LIVE-FLEET-02, LIVE-FLEET-03, LIVE-FLEET-04.
+- The dashboard retrieves vehicles and components through GET endpoints.
+
+B. Telemetry and Sensor Readings
+Fields used:
+- temperature: brake temperature in degrees Celsius.
+- thickness: brake pad thickness in millimeters.
+- braking_frequency: number of braking events.
+- mileage: vehicle mileage in kilometers.
+- timestamp: when the reading was recorded.
+
+Why these matter:
+- Higher temperature can indicate aggressive braking or overheating.
+- Lower thickness means more wear.
+- Higher braking frequency increases wear.
+- Higher mileage means more usage.
+- Timestamps allow ordering and freshness checks.
+
+Telemetry ingestion:
+- Endpoint: POST /sensor-readings.
+- Validates vehicle and component.
+- Inserts one SensorReading row.
+- Retrieval: GET /sensor-readings supports optional vehicle_id, component_id, and limit filters.
+- Filtered results are returned in chronological order for charts.
+
+C. Fleet Simulator
+Why a simulator was needed:
+- Real vehicle telemetry is not available for this prototype.
+- The simulator creates realistic synthetic data for development and demos.
+
+What it generates:
+- Temperature.
+- Brake-pad thickness.
+- Braking frequency.
+- Mileage.
+- Timestamp.
+
+Simulator profiles:
+- light
+- moderate
+- heavy
+- aggressive
+
+Each profile has different braking frequency ranges, wear rates, mileage increments, and temperature offsets.
+
+Thickness decreases over time and never increases. Mileage increases. Temperature depends partly on braking frequency.
+
+Simulator modes:
+- One-shot fleet simulator: generates a fixed number of readings and runs the pipeline.
+- Continuous simulator: runs until manually stopped and periodically updates predictions.
+- Interactive frontend simulator: generates one reading per tick through POST /simulator/tick.
+
+Interactive simulator controls:
+- Start
+- Pause
+- Resume
+- Stop
+- Reset
+
+Reset clears only frontend session state. It does not delete database readings.
+
+The simulator does not automatically run downstream ML or agent modules. Downstream actions remain explicit user actions.
+
+D. Digital Twin
+What it is:
+A Digital Twin is a virtual representation of a physical component. It stores the current state and condition of the component.
+
+SmartFleet Digital Twin fields:
+- health_score
+- degradation_rate
+- current_temperature
+- current_thickness
+- current_braking_frequency
+- current_mileage
+- status
+- last_updated
+
+How it works:
+1. Get the latest sensor reading.
+2. Calculate health score from thickness, temperature, and braking frequency.
+3. Determine status: HEALTHY, WARNING, or CRITICAL.
+4. Calculate degradation rate from thickness change over mileage.
+5. Store a new Digital Twin state.
+
+Important distinction:
+Sensor readings are raw telemetry. The Digital Twin is a processed, summarized state of the component.
+
+E. Machine Learning: Remaining Useful Life (RUL)
+RUL means the estimated number of days or cycles before a component needs maintenance or replacement.
+
+Features used:
+- temperature
+- thickness
+- braking_frequency
+- mileage
+
+Random Forest baseline:
+- Uses the latest single sensor reading.
+- Predicts RUL directly.
+- Simpler and faster, but does not use historical sequence.
+
+LSTM implementation:
+- Uses sequences of 20 sensor readings.
+- Input shape: 20 time steps × 4 features.
+- Data is scaled using a saved scaler.
+- The LSTM model predicts RUL.
+- LSTM is suitable because brake wear depends on history, not just the latest reading.
+
+Model files:
+- `ml/models/lstm_rul_model.keras`
+- `ml/models/lstm_scaler.pkl`
+
+Endpoints:
+- POST /predict-rul/{vehicle_id}/{component_id} (Random Forest)
+- POST /predict-lstm/{vehicle_id}/{component_id} (LSTM + uncertainty)
+
+Persistence:
+- RUL predictions are stored in `rul_predictions`.
+- LSTM uncertainty results are stored in `rul_uncertainty`.
+
+F. Prediction Uncertainty — Monte Carlo Dropout
+Why uncertainty matters:
+A single RUL prediction does not tell us how confident the model is. A prediction of 30 days with high uncertainty is riskier than a prediction of 30 days with low uncertainty.
+
+How it works:
+1. Run the LSTM model 100 times with dropout enabled.
+2. Collect 100 predicted RUL values.
+3. Calculate mean RUL.
+4. Calculate standard deviation as uncertainty.
+5. Calculate approximate 95% interval: mean ± 1.96 × standard deviation.
+
+Output:
+- predicted_rul
+- uncertainty
+- lower_bound
+- upper_bound
+- mc_samples
+
+These values are stored in the `rul_uncertainty` table.
+
+G. Failure Probability
+Failure probability estimates the chance that the component will fail within a 30-day horizon.
+
+Implementation:
+- FAILURE_HORIZON = 30.0 days.
+- Uses predicted RUL and uncertainty.
+- Calculates a z-score: (30 - predicted_rul) / uncertainty.
+- Uses the standard normal cumulative distribution function.
+- Returns probability between 0 and 1.
+
+Risk levels:
+- CRITICAL: probability >= 0.90
+- HIGH: probability >= 0.70
+- MEDIUM: probability >= 0.40
+- LOW: otherwise
+
+This is a prototype estimate based on model uncertainty, not a guaranteed failure date.
+
+H. Explainable AI — SHAP
+SHAP explains which features influenced the LSTM prediction.
+
+SmartFleet uses SHAP GradientExplainer with the LSTM model. It aggregates SHAP values across the 20 time steps for each feature:
+- temperature
+- thickness
+- braking_frequency
+- mileage
+
+Output:
+- predicted_rul
+- explanation: feature contribution values
+- most_influential_feature
+
+SHAP values can be positive or negative. A negative contribution for thickness means decreasing thickness reduces predicted RUL. A positive contribution for a feature means it increases predicted RUL.
+
+SHAP is explanatory only. It does not change the prediction or health classification.
+
+I. Health Assessment
+The Health Assessment Agent combines:
+- predicted RUL
+- failure probability
+- uncertainty
+- Digital Twin status
+- sensor readings
+- SHAP contributions (explanatory only)
+
+Health statuses:
+- CRITICAL
+- WARNING
+- GOOD
+- HEALTHY
+
+Classification uses transparent rules based on RUL, failure probability, uncertainty, and Digital Twin status. Missing values are not silently converted to zero; they are flagged as data gaps.
+
+The assessment also produces:
+- urgency
+- confidence (HIGH/MEDIUM/LOW)
+- conflicts
+- data gaps
+- sensor escalation flags
+- survival_score_30d = 100 × (1 - failure_probability)
+
+Confidence is based on uncertainty ratio and data completeness. High uncertainty lowers confidence and prevents HEALTHY status.
+
+J. Maintenance Recommendations and Scheduling
+The Maintenance Scheduling Agent reads the latest health assessment for each component and ranks components across the fleet.
+
+Priority levels:
+- URGENT
+- HIGH
+- MEDIUM
+- LOW
+- MONITOR
+
+Maintenance windows:
+- IMMEDIATE
+- WITHIN_24_HOURS
+- WITHIN_7_DAYS
+- NEXT_SERVICE
+- NO_ACTION
+
+Recommendations include:
+- vehicle/component identity
+- health status
+- RUL
+- failure probability
+- priority
+- recommended action
+- maintenance window
+- reasoning/evidence
+- confidence
+- stale assessment flag
+- status (PENDING, APPROVED, COMPLETED, CANCELLED)
+
+Scheduling is deterministic and rule-based. It does not use an LLM. Status transitions are validated server-side.
+
+K. Maintenance Cost Forecasting
+Cost forecasting estimates future maintenance expenses over 30, 60, and 90 days.
+
+It uses:
+- latest maintenance recommendations
+- component type
+- maintenance priority
+- predicted RUL
+- maintenance window
+- health status
+- failure probability
+- uncertainty
+
+Scenarios:
+- Optimistic: URGENT events only.
+- Expected: actionable events (URGENT/HIGH/MEDIUM/LOW).
+- Conservative: expected events plus verification inspections and contingency.
+
+Cost assumptions are stored in `ml/cost/cost_assumptions.json`. Current values are prototype placeholders, not verified vendor quotes.
+
+Outputs include:
+- total estimated cost
+- base cost
+- contingency amount
+- 30/60/90-day cumulative budgets
+- cost by component type
+- cost by priority
+- top contributors
+- skipped components
+- assumptions and limitations
+
+L. Vendor Management and Vendor Optimization
+Vendor data is synthetic and stored in `ml/vendor/vendors.json`.
+
+Vendor fields:
+- vendor_id
+- vendor_name
+- component_type
+- active
+- price
+- stock_quantity
+- lead_time_days
+- rating
+- warranty_months
+
+The Vendor Optimization Agent scores eligible vendors using:
+- price competitiveness
+- availability
+- delivery speed
+- rating
+- warranty
+
+Weights vary by maintenance urgency. Scores are normalized and ranked deterministically. The best vendor and ranked vendor list are persisted.
+
+M. Procurement
+The Procurement Agent converts actionable maintenance and vendor recommendations into procurement requests.
+
+A procurement request includes:
+- request ID
+- vehicle/component
+- maintenance recommendation ID
+- vendor recommendation ID
+- selected vendor
+- quantity (currently 1)
+- unit price
+- total estimated cost
+- currency (INR for prototype vendor data)
+- estimated delivery
+- priority
+- justification
+- reasoning/evidence
+- stale flags
+- status
+
+Statuses:
+- PENDING_APPROVAL
+- APPROVED
+- REJECTED
+- CANCELLED
+
+Approval/rejection/cancellation require reasons and are validated server-side. Duplicate active requests are prevented.
+
+N. Notifications
+The Notification Agent generates alerts from persisted module results.
+
+Categories:
+- HEALTH
+- MAINTENANCE
+- VENDOR
+- PROCUREMENT
+- COST
+- DATA
+
+Severities:
+- CRITICAL
+- HIGH
+- MEDIUM
+- LOW
+- INFO
+
+Notifications are persisted and can be filtered, read, acknowledged, resolved, or dismissed. Deduplication prevents repeated rows for the same unresolved event. Severity escalation creates a new notification and resolves the previous one. Auto-resolution only occurs when a condition is confirmed cleared.
+
+O. Agentic AI
+The project vision includes Agentic AI, but the current implementation is mostly deterministic rule-based services, not autonomous LLM agents.
+
+Implemented modules that behave like agents:
+- Health Assessment Agent: deterministic rules.
+- Maintenance Scheduling Agent: deterministic ranking.
+- Vendor Optimization Agent: deterministic scoring.
+- Procurement Agent: deterministic request generation and approval workflow.
+- Notification Agent: deterministic alert generation.
+
+No LLM or LangGraph is currently installed or used. The agents do not independently invent data; they use persisted structured outputs from the ML pipeline.
+
+Future agentic workflows could use an LLM to explain results, but model outputs must remain deterministic and traceable.
+
+=========================================================
+6. TECHNOLOGY STACK
+=========================================================
+
+| Technology | Where Used | Purpose | Why We Chose It |
+|---|---|---|---|
+| Python | Backend, ML, simulator | Core language | Rich ML and data ecosystem |
+| FastAPI | backend/app/main.py | REST API | Fast, modern, auto Swagger docs |
+| PostgreSQL | Database | Persistent storage | Reliable relational database |
+| SQLAlchemy | backend/app/models, services | ORM | Clean model definitions and queries |
+| python-dotenv | Database config | Environment variables | Simple local configuration |
+| TensorFlow/Keras | ml/prediction, ml/uncertainty, ml/explainability | LSTM and SHAP | Deep learning support |
+| scikit-learn | ml/prediction/rul_predictor.py | Random Forest baseline | Simple baseline model |
+| NumPy | ML calculations | Numerical arrays | Efficient math |
+| Pandas | ML and SHAP | DataFrames | Tabular data handling |
+| SHAP | ml/explainability/shap_explainer.py | Explainability | Feature contribution analysis |
+| joblib | Model/scaler loading | Serialization | Efficient model loading |
+| React 18 | frontend | UI | Component-based frontend |
+| TypeScript | frontend | Type safety | Safer frontend development |
+| Vite | frontend | Build/dev server | Fast development experience |
+| Tailwind CSS | frontend | Styling | Utility-first responsive styling |
+| React Router | frontend | Navigation | Client-side routing |
+| Axios | frontend/api | HTTP client | Centralized API calls |
+| TanStack Query | frontend | Data fetching/caching | Loading/error/cache management |
+| Lucide React | frontend | Icons | Clean icon set |
+| Vitest | frontend tests | Unit testing | Vite-native testing |
+| React Testing Library | frontend tests | Component testing | User-focused tests |
+| MSW | frontend tests | API mocking | Isolated frontend tests |
+
+=========================================================
+7. DATABASE DESIGN
+=========================================================
+
+Tables:
+1. vehicles
+2. components
+3. sensor_reading
+4. digital_twin_states
+5. rul_predictions
+6. rul_uncertainty
+7. failure_probability
+8. health_assessments
+9. maintenance_recommendations
+10. cost_forecasts
+11. vendor_recommendations
+12. procurement_requests
+13. procurement_audit_events
+14. notifications
+15. notification_runs
+
+Important columns:
+- vehicles: id, vehicle_id, vehicle_model, manufacture_year, mileage, created_at, updated_at
+- components: id, vehicle_id, component_type, component_serial_number, current_status, installation_date, created_at
+- sensor_reading: id, vehicle_id, component_id, timestamp, temperature, thickness, braking_frequency, mileage
+- digital_twin_states: id, vehicle_id, component_id, health_score, degradation_rate, current_temperature, current_thickness, current_braking_frequency, current_mileage, status, last_updated
+- rul_predictions: id, vehicle_id, component_id, predicted_rul, model_name, prediction_timestamp
+- rul_uncertainty: id, vehicle_id, component_id, predicted_rul, uncertainty, lower_bound, upper_bound, prediction_timestamp, model_name, uncertainty_method
+- failure_probability: id, vehicle_id, component_id, predicted_rul, uncertainty, failure_probability, risk_level, created_at
+- health_assessments: id, vehicle_id, component_id, health_status, urgency, confidence, predicted_rul, uncertainty, lower_bound, upper_bound, failure_probability, risk_level, digital_twin_health_score, digital_twin_status, most_influential_feature, shap_explanation, summary, data_gaps, conflict_flags, created_at
+- maintenance_recommendations: id, vehicle_id, component_id, assessment_id, run_id, health_status, predicted_rul, failure_probability, uncertainty, digital_twin_health_score, digital_twin_status, priority, priority_rank, rank_position, recommended_action, maintenance_window, window_upper_days, reasoning, evidence, confidence, data_gaps, conflict_flags, flags, stale_assessment, stale_reason, freshness_seconds, disclaimer, status, status_updated_at, created_at
+- cost_forecasts: id, run_id, scenario, horizons, total_estimated_cost, base_estimated_cost, contingency_amount, budget_30_day, budget_60_day, budget_90_day, currency, contingency_percent, horizon_summaries, events, skipped, assumptions, limitations, cost_assumptions, created_at
+- vendor_recommendations: id, run_id, vehicle_id, component_id, recommendation_id, component_type, maintenance_priority, vendor_id, vendor_name, vendor_score, rank_position, price, stock_quantity, lead_time_days, rating, warranty_months, score_breakdown, ranked_vendors, reasoning, evidence, stale_assessment, confidence, status, created_at
+- procurement_requests: id, request_id, run_id, vehicle_id, component_id, maintenance_recommendation_id, vendor_recommendation_id, component_type, maintenance_priority, quantity, unit_price, total_estimated_cost, currency, estimated_delivery_days, selected_vendor_id, selected_vendor_name, justification, reasoning, evidence, stale_assessment, stale_vendor_recommendation, confidence, status, status_updated_at, approval_reason, approved_by, approved_at, rejection_reason, cancelled_reason, created_at
+- procurement_audit_events: id, procurement_request_id, event_type, old_status, new_status, reason, actor, created_at
+- notifications: id, notification_id, run_id, vehicle_id, component_id, related_entity_type, related_entity_id, category, severity, title, message, details, source_module, dedup_key, status, read_at, acknowledged_at, resolved_at, resolution_reason, occurrence_count, last_seen, expires_at, metadata, created_at
+- notification_runs: id, run_id, started_at, completed_at, filter_vehicle_id, filter_component_id, sources_evaluated, notifications_created, duplicates_skipped, notifications_resolved, errors, status, created_at
+
+Simplified relationship flow:
+
+vehicles
+  -> components
+       -> sensor_reading
+       -> digital_twin_states
+       -> rul_predictions
+       -> rul_uncertainty
+       -> failure_probability
+       -> health_assessments
+       -> maintenance_recommendations
+       -> cost_forecasts
+       -> vendor_recommendations
+       -> procurement_requests
+       -> notifications
+
+=========================================================
+8. API ENDPOINTS
+=========================================================
+
+Major endpoints:
+
+GET /
+GET /db-test
+POST /vehicles
+GET /vehicles
+POST /components
+GET /components
+POST /sensor-readings
+GET /sensor-readings (optional vehicle_id, component_id, limit)
+POST /digital-twin/update/{vehicle_id}/{component_id}
+GET /digital-twin/{vehicle_id}/{component_id}
+POST /predict-rul/{vehicle_id}/{component_id}
+POST /predict-rul-uncertainty/{vehicle_id}/{component_id}
+POST /predict-lstm/{vehicle_id}/{component_id}
+POST /explain-lstm/{vehicle_id}/{component_id}
+POST /failure-probability/{vehicle_id}/{component_id}
+GET /rul-uncertainty/{vehicle_id}/{component_id}
+GET /failure-probability/{vehicle_id}/{component_id}
+GET /health-assessments/{vehicle_id}/{component_id}
+POST /health-assessment/{vehicle_id}/{component_id}
+POST /maintenance-schedule/run
+GET /maintenance-schedule/latest
+GET /maintenance-schedule/{vehicle_id}/{component_id}
+PATCH /maintenance-schedule/{recommendation_id}/status
+POST /cost-forecast/run
+GET /cost-forecast/latest
+GET /cost-forecast/history
+GET /cost-forecast/{vehicle_id}
+POST /vendor-optimization/run
+GET /vendor-optimization/latest
+GET /vendor-optimization/{vehicle_id}/{component_id}
+GET /vendor-optimization/history
+POST /procurement-requests/run
+GET /procurement-requests/latest
+GET /procurement-requests/{request_id}
+GET /procurement-requests
+GET /procurement-requests/{request_id}/history
+PATCH /procurement-requests/{request_id}/approve
+PATCH /procurement-requests/{request_id}/reject
+PATCH /procurement-requests/{request_id}/cancel
+POST /notifications/process
+GET /notifications/latest
+GET /notifications/summary
+GET /notifications/history
+GET /notifications/{notification_id}
+PATCH /notifications/{notification_id}/read
+PATCH /notifications/{notification_id}/acknowledge
+PATCH /notifications/{notification_id}/resolve
+PATCH /notifications/{notification_id}/dismiss
+GET /simulator/config
+POST /simulator/tick
+
+Endpoints are tested through the FastAPI Swagger UI and frontend integration.
+
+=========================================================
+9. FRONTEND EXPLANATION
+=========================================================
+
+Pages:
+- Overview: fleet KPIs, health distribution, maintenance attention.
+- Fleet: vehicle/component selection, Digital Twin, maintenance summary.
+- Predictions: LSTM RUL, uncertainty interval, failure probability, SHAP.
+- Maintenance: recommendations, filters, status transitions.
+- Costs: cost forecast scenarios, budgets, breakdowns, events.
+- Vendors: vendor ranking, score breakdown, history.
+- Procurement: procurement requests, approval workflow, audit history.
+- Notifications: alerts, filters, read/acknowledge/resolve/dismiss.
+- Simulator: telemetry generation, degradation chart, event timeline.
+
+Frontend architecture:
+- API functions in `src/api/`.
+- React Query hooks in `src/hooks/`.
+- Reusable UI in `src/components/ui/`.
+- Domain components in `src/components/domain/` and module folders.
+- Types in `src/types/`.
+- Formatters in `src/utils/formatters.ts`.
+
+Data flow:
+User clicks a Run/Refresh button -> frontend calls backend API -> backend reads/writes PostgreSQL -> response returned -> React Query updates UI.
+
+No expensive ML or agent workflows are triggered automatically on page load.
+
+=========================================================
+10. END-TO-END DEMO WORKFLOW
+=========================================================
+
+Step 1 — Introduction (30 seconds)
+Say:
+"SmartFleet is a predictive maintenance platform. It uses telemetry, Digital Twin,
+LSTM prediction, uncertainty estimation, failure probability, SHAP explainability,
+and deterministic agents to help fleet operators maintain vehicles at the right time."
+
+Step 2 — Dashboard
+Show the Overview page. Explain total vehicles, components, health distribution,
+and components requiring attention.
+
+Step 3 — Fleet
+Select LIVE-FLEET-01 and its Brake Pad. Explain vehicle/component relationship and
+Digital Twin health score, status, degradation rate, and latest sensor snapshot.
+
+Step 4 — Simulator
+Select a vehicle and component. Choose profile/scenario/speed. Click Start.
+Explain that each tick generates one real telemetry reading and persists it.
+Show thickness decreasing, temperature, mileage, and braking frequency.
+Pause, resume, stop, and reset to demonstrate safe controls.
+Explain that Reset clears only the browser session, not database data.
+
+Step 5 — Digital Twin
+Click Update Digital Twin. Explain that it summarizes the latest sensor reading
+into a health score and status.
+
+Step 6 — Predictions
+Click Run LSTM RUL Prediction. Explain:
+- LSTM uses 20 readings.
+- Output is predicted RUL in days.
+- Uncertainty comes from 100 Monte Carlo Dropout samples.
+- Lower/upper bounds show prediction interval.
+Then calculate failure probability and explain risk level.
+Then generate SHAP and explain feature contributions.
+
+Step 7 — Health Assessment
+Explain that the Health Assessment Agent combines RUL, failure probability,
+uncertainty, Digital Twin status, and sensor evidence into HEALTHY/GOOD/WARNING/CRITICAL.
+
+Step 8 — Maintenance
+Run maintenance scheduling. Show ranked recommendations, priority, RUL, failure
+probability, maintenance window, and reasoning. Explain that scheduling is
+deterministic and rule-based.
+
+Step 9 — Remaining modules
+Show Costs, Vendors, Procurement, and Notifications. Explain their role and that
+current values are prototype estimates where applicable.
+
+Step 10 — Conclusion
+Say:
+"SmartFleet demonstrates a complete predictive maintenance pipeline from telemetry
+to maintenance decisions, with explainable AI, uncertainty estimation, cost
+forecasting, vendor optimization, procurement support, and notifications."
+
+3-minute backup demo:
+1. Show Overview.
+2. Select LIVE-FLEET-01.
+3. Run simulator for a few ticks.
+4. Update Digital Twin.
+5. Run LSTM prediction.
+6. Show failure probability and SHAP.
+7. Run maintenance schedule.
+8. Show one cost/vendor/procurement/notification result.
+
+=========================================================
+11. SAMPLE OUTPUTS AND RESULTS
+=========================================================
+
+Actual verified sample from current demo data (LIVE-FLEET-01):
+
+Telemetry:
+- temperature: 74.34 °C
+- thickness: 9.19 mm
+- braking_frequency: 8
+- mileage: 24537.22 km
+
+Digital Twin:
+- health_score: 91.9
+- status: HEALTHY
+- degradation_rate: 0.0025 mm/km
+- last_updated: 2026-11-29 12:51:30 UTC
+
+LSTM RUL:
+- predicted_rul: 32.37 days
+- uncertainty: 1.92 days
+- lower_bound: 28.61 days
+- upper_bound: 36.14 days
+- model: LSTM
+- method: Monte Carlo Dropout (100 samples)
+
+Failure probability:
+- failure_probability: 0.1085 (10.85%)
+- risk_level: LOW
+
+Health assessment:
+- health_status: GOOD
+- confidence: HIGH
+- summary: "Brake pad condition: GOOD. Predicted remaining useful life: 32.37 days.
+  Estimated probability of RUL falling within the 30-day horizon: 10.85%.
+  Primary contributing factor: thickness. Recommended action: Schedule inspection
+  at the next service."
+
+SHAP example from a previous verified run:
+- temperature: -2.13
+- thickness: 36.91
+- braking_frequency: -0.61
+- mileage: -0.09
+- most_influential_feature: thickness
+
+Maintenance sample:
+- Priority: LOW
+- Health status: GOOD
+- Predicted RUL: 32.37 days
+- Failure probability: 0.1085
+- Maintenance window: NEXT_SERVICE
+- Status: PENDING
+- Stale assessment: true (because newer telemetry was generated after the assessment)
+
+Current demo fleet:
+- LIVE-FLEET-01: light profile, 9.5 mm initial thickness, 15000 km
+- LIVE-FLEET-02: moderate profile, 8.0 mm, 30000 km
+- LIVE-FLEET-03: heavy profile, 6.5 mm, 52000 km
+- LIVE-FLEET-04: aggressive profile, 5.5 mm, 68000 km
+
+The exact counts and predictions will change as the simulator generates new readings.
+
+=========================================================
+12. VIVA QUESTIONS AND ANSWERS
+=========================================================
+
+Q1: What is SmartFleet?
+A: SmartFleet is a predictive maintenance platform for vehicle fleets. It uses telemetry, Digital Twin, LSTM, uncertainty estimation, failure probability, SHAP, and deterministic decision modules to recommend maintenance.
+
+Q2: What problem does it solve?
+A: It reduces unexpected failures and unnecessary maintenance by predicting when components are likely to need attention.
+
+Q3: What is predictive maintenance?
+A: Predictive maintenance uses current and historical condition data to forecast when a component will need maintenance, instead of waiting for failure or using fixed schedules.
+
+Q4: What is a Digital Twin?
+A: A Digital Twin is a virtual representation of a physical component. SmartFleet stores the latest health score, degradation rate, temperature, thickness, braking frequency, mileage, and status.
+
+Q5: How is the Digital Twin updated?
+A: It reads the latest sensor reading, calculates health score and degradation rate, determines status, and stores a new state.
+
+Q6: What is RUL?
+A: Remaining Useful Life: the estimated number of days before a component needs maintenance or replacement.
+
+Q7: Which models are used for RUL?
+A: Random Forest as a baseline and LSTM for sequence-based prediction.
+
+Q8: Why use LSTM?
+A: Brake wear depends on historical behavior, not just the latest reading. LSTM can learn patterns across sequences of 20 readings.
+
+Q9: What features are used?
+A: temperature, thickness, braking_frequency, and mileage.
+
+Q10: What is Monte Carlo Dropout?
+A: It runs the LSTM model multiple times with dropout enabled to generate a distribution of predictions. The mean is the predicted RUL and the standard deviation is uncertainty.
+
+Q11: Why estimate uncertainty?
+A: Because a point prediction alone does not show reliability. High uncertainty means the prediction should be treated carefully.
+
+Q12: What is failure probability?
+A: The probability that the actual RUL is below a 30-day failure horizon, calculated from predicted RUL and uncertainty.
+
+Q13: What are the risk levels?
+A: LOW, MEDIUM, HIGH, CRITICAL based on failure probability thresholds 0.40, 0.70, and 0.90.
+
+Q14: What is SHAP?
+A: SHAP explains which features contributed to an AI prediction. It shows positive and negative contributions.
+
+Q15: Does SHAP change the prediction?
+A: No. SHAP is explanatory only.
+
+Q16: What health statuses does SmartFleet use?
+A: HEALTHY, GOOD, WARNING, and CRITICAL.
+
+Q17: How is health status determined?
+A: Using transparent rules based on RUL, failure probability, uncertainty, Digital Twin status, and sensor evidence.
+
+Q18: What is confidence?
+A: A label (HIGH/MEDIUM/LOW) based on uncertainty ratio and data completeness. High uncertainty lowers confidence.
+
+Q19: What is the Maintenance Scheduling Agent?
+A: A deterministic module that reads health assessments and ranks components by urgency, assigning priorities and maintenance windows.
+
+Q20: Is scheduling AI-driven or rule-based?
+A: It is deterministic and rule-based, not an LLM. It uses health status, RUL, failure probability, uncertainty, and sensor evidence.
+
+Q21: What is cost forecasting?
+A: It estimates maintenance costs over 30, 60, and 90 days using maintenance recommendations and configurable cost assumptions.
+
+Q22: Are cost values real market prices?
+A: No. Current values are prototype placeholders and must be replaced with verified vendor quotes.
+
+Q23: What is vendor optimization?
+A: It scores and ranks vendors using price, stock, delivery time, rating, and warranty, with weights adjusted by maintenance urgency.
+
+Q24: Is vendor data real?
+A: No. Vendor data is synthetic for prototype demonstration.
+
+Q25: What is procurement in SmartFleet?
+A: It converts actionable maintenance and vendor recommendations into procurement requests with approval workflow and audit history.
+
+Q26: Does SmartFleet place real orders?
+A: No. Procurement is simulated and requires explicit human approval.
+
+Q27: What notifications are generated?
+A: Health, maintenance, vendor, procurement, cost, and data alerts with severities CRITICAL, HIGH, MEDIUM, LOW, INFO.
+
+Q28: What database is used?
+A: PostgreSQL with SQLAlchemy ORM.
+
+Q29: What backend framework is used?
+A: FastAPI with automatic Swagger documentation.
+
+Q30: What frontend technologies are used?
+A: React, TypeScript, Vite, Tailwind CSS, React Router, Axios, and TanStack Query.
+
+Q31: Why use synthetic data?
+A: Real vehicle telemetry and vendor quotes are not available for this prototype. Synthetic data allows development and demonstration.
+
+Q32: How do you validate predictions?
+A: The prototype uses deterministic rules and persisted records; formal validation against real-world labeled data is future work.
+
+Q33: What happens if telemetry is missing?
+A: The system flags data gaps and insufficient data; LSTM requires at least 20 readings. Missing values are not treated as zero.
+
+Q34: What is the difference between a Digital Twin and a dashboard?
+A: A Digital Twin stores and processes component state; a dashboard visualizes data. SmartFleet's twin calculates health score and degradation, not just display values.
+
+Q35: Is the current project truly agentic?
+A: The project vision is agentic, but current modules are deterministic rule-based services. They use structured data and do not use LLMs. Future work can add agentic orchestration.
+
+Q36: How does the system prevent unnecessary replacement?
+A: It uses RUL, health status, failure probability, and maintenance priority to distinguish urgent needs from routine monitoring.
+
+Q37: How would this work with real vehicles?
+A: Replace the simulator with real OBD/CAN or IoT sensor ingestion, validate models on real data, integrate real vendor APIs, and add authentication/security.
+
+Q38: What are the current limitations?
+A: Synthetic data, limited component type, no authentication, no real vendor APIs, no real-time push, no production deployment, and limited automated testing.
+
+Q39: What would you improve next?
+A: Real data validation, more components, model accuracy improvements, authentication, deployment, and fully implemented agentic workflows.
+
+=========================================================
+13. LIMITATIONS AND FUTURE SCOPE
+=========================================================
+
+Current limitations:
+- Telemetry is synthetic.
+- Only brake pads are fully simulated.
+- Vendor prices are placeholders.
+- Cost forecasts are estimates, not guaranteed costs.
+- No user authentication or authorization.
+- No real-time push notifications.
+- No external vendor or procurement integrations.
+- ML models are not validated on real-world fleet data.
+- Some modules are deterministic rule-based rather than autonomous AI agents.
+- The simulator must be run as an external process; the dashboard cannot start/stop the OS process.
+- Some historical run details are not fully retrievable after page refresh.
+
+Future scope:
+- Real vehicle sensor/OBD integration.
+- Larger real-world datasets.
+- Model validation and retraining.
+- Additional components: tires, battery, engine, brakes.
+- Real vendor APIs and live inventory.
+- Automated procurement with human approval.
+- Email/SMS/push notifications.
+- Deployment and scalability.
+- Authentication and role-based access.
+- Fully implemented agentic workflows with safe tool use.
+- Real-time fleet monitoring.
+
+=========================================================
+14. TROUBLESHOOTING AND DEMO PREPARATION
+=========================================================
+
+How to start the backend:
+```bash
+source venv/bin/activate
+uvicorn backend.app.main:app --reload
+```
+
+How to start the frontend:
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Database requirements:
+- PostgreSQL must be running.
+- `.env` must contain:
+  `DATABASE_URL=postgresql://smartfleet_user:smartfleet123@localhost:5432/smartfleet`
+- Tables can be created with:
+  `python backend/create_tables.py`
+
+Simulator configuration:
+- 4 demo vehicles are defined in `simulator/live_fleet_config.json`.
+- One-shot seed:
+  `python simulator/fleet_simulator.py --config simulator/live_fleet_config.json --readings 30 --seed 42`
+- Continuous simulator:
+  `python simulator/continuous_fleet_simulator.py --only LIVE-FLEET-01 --max-cycles 20 --interval 0.5`
+- Reset demo data:
+  `python simulator/reset_demo_data.py --dry-run`
+  `python simulator/reset_demo_data.py --confirm --backup`
+- Verify demo data:
+  `python simulator/verify_demo_data.py`
+
+How to verify backend availability:
+- Open `http://127.0.0.1:8000/`
+- Open Swagger UI at `http://127.0.0.1:8000/docs`
+
+Common startup errors:
+- Database connection refused: start PostgreSQL.
+- Missing tables: run `python backend/create_tables.py`.
+- Missing Python packages: activate `venv` and install dependencies.
+- Frontend cannot reach backend: ensure backend is running on port 8000 and Vite proxy is active.
+- ML model loading errors: verify `ml/models/lstm_rul_model.keras` and `ml/models/lstm_scaler.pkl` exist.
+- Simulator data not updating: ensure only one simulator instance is running and the selected vehicle/component IDs are correct.
+- Prediction API fails: ensure at least 20 sensor readings exist for the selected vehicle/component.
+
+Pre-demo checklist:
+1. Start PostgreSQL.
+2. Start backend.
+3. Verify `http://127.0.0.1:8000/`.
+4. Start frontend.
+5. Open dashboard.
+6. Verify vehicles and components load.
+7. Ensure LIVE-FLEET-01 has at least 20 readings.
+8. Run Digital Twin update if needed.
+9. Run Predictions if needed.
+10. Run Maintenance if needed.
+11. Check light and dark themes.
+12. Check mobile/responsive layout.
+13. Keep terminal windows visible but not distracting.
+14. Have the backup file available.
+
+DEMO-DAY CHECKLIST:
+- Backend running.
+- Frontend running.
+- Database running.
+- Demo vehicles present.
+- At least one vehicle has >= 20 readings.
+- Predictions page works.
+- Maintenance page works.
+- Costs, vendors, procurement, and notifications pages load.
+- Simulator page works.
+- No console errors.
+- Dark/light theme works.
+
+=========================================================
+FINAL NOTE
+=========================================================
+
+SmartFleet demonstrates a complete predictive maintenance workflow:
+telemetry -> Digital Twin -> RUL prediction -> uncertainty -> failure probability ->
+SHAP -> health assessment -> maintenance scheduling -> cost/vendor/procurement/
+notifications -> dashboard.
+
+The current implementation is a strong prototype with real ML models, deterministic
+decision modules, persisted data, and a modern dashboard. Some advanced features,
+such as fully autonomous agents, real vendor integration, and production security,
+are future scope.

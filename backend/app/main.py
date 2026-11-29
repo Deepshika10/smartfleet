@@ -21,6 +21,7 @@ from app.schemas.vehicle import VehicleCreate
 from app.schemas.component import ComponentCreate
 from app.schemas.sensor_reading import SensorReadingCreate
 from app.models.failure_probability import FailureProbability
+from app.models.health_assessment import HealthAssessment
 from app.models.digital_twin import DigitalTwinState
 from app.services.digital_twin_service import (
     calculate_health_score,
@@ -60,6 +61,7 @@ from app.schemas.notification import (
     NotificationDismissRequest,
     NotificationResolveRequest,
 )
+from app.schemas.simulator import SimulatorTickRequest
 from app.services.maintenance_service import (
     get_latest_schedule,
     get_pair_recommendations,
@@ -91,6 +93,11 @@ from app.services.notification_service import (
     mark_read,
     resolve_notification,
     run_notification_processing,
+)
+
+from app.services.simulator_service import (
+    get_simulator_config,
+    run_simulation_tick,
 )
 
 from app.services.procurement_service import (
@@ -278,16 +285,51 @@ def create_sensor_reading(
 
 @app.get("/sensor-readings")
 def get_sensor_readings(
+    vehicle_id: int = Query(None, description="Filter by vehicle ID"),
+    component_id: int = Query(None, description="Filter by component ID"),
+    limit: int = Query(100, ge=1, le=500, description="Maximum number of readings to return"),
     db: Session = Depends(get_db)
 ):
 
+    if vehicle_id is not None:
+        vehicle = db.query(Vehicle).filter(Vehicle.id == vehicle_id).first()
+        if not vehicle:
+            raise HTTPException(status_code=404, detail=f"Vehicle with id {vehicle_id} not found")
+
+    if component_id is not None:
+        component = db.query(Component).filter(Component.id == component_id).first()
+        if not component:
+            raise HTTPException(status_code=404, detail=f"Component with id {component_id} not found")
+
+    if vehicle_id is not None and component_id is not None:
+        if component.vehicle_id != vehicle_id:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Component {component_id} does not belong to vehicle {vehicle_id}"
+            )
+
+    query = db.query(SensorReading)
+    if vehicle_id is not None:
+        query = query.filter(SensorReading.vehicle_id == vehicle_id)
+    if component_id is not None:
+        query = query.filter(SensorReading.component_id == component_id)
+
+    filtered = vehicle_id is not None or component_id is not None
+
+    if filtered:
+        readings = (
+            query.order_by(SensorReading.timestamp.desc())
+            .limit(limit)
+            .all()
+        )
+        readings.reverse()  # chronological order for charts
+        return readings
+
     readings = (
-        db.query(SensorReading)
-        .order_by(SensorReading.timestamp.desc())
-        .limit(100)
+        query.order_by(SensorReading.timestamp.desc())
+        .limit(limit)
         .all()
     )
-
     return readings
 
 @app.post(
@@ -1426,3 +1468,120 @@ def dismiss_notification_endpoint(
 ):
     reason = payload.reason if payload else None
     return dismiss_notification(db=db, notification_id=notification_id, reason=reason)
+
+
+@app.get(
+    "/rul-uncertainty/{vehicle_id}/{component_id}"
+)
+def get_rul_uncertainty(
+    vehicle_id: int,
+    component_id: int,
+    limit: int = Query(1, ge=1, le=100),
+    db: Session = Depends(get_db)
+):
+    component = db.query(Component).filter(Component.id == component_id).first()
+    if not component:
+        raise HTTPException(status_code=404, detail=f"Component with id {component_id} not found")
+    if component.vehicle_id != vehicle_id:
+        raise HTTPException(status_code=422, detail=f"Component {component_id} does not belong to vehicle {vehicle_id}")
+
+    vehicle = db.query(Vehicle).filter(Vehicle.id == vehicle_id).first()
+    if not vehicle:
+        raise HTTPException(status_code=404, detail=f"Vehicle with id {vehicle_id} not found")
+
+    rows = (
+        db.query(RULUncertainty)
+        .filter(RULUncertainty.vehicle_id == vehicle_id,
+                RULUncertainty.component_id == component_id)
+        .order_by(RULUncertainty.prediction_timestamp.desc())
+        .limit(limit)
+        .all()
+    )
+    return rows
+
+
+@app.get(
+    "/failure-probability/{vehicle_id}/{component_id}"
+)
+def get_failure_probability(
+    vehicle_id: int,
+    component_id: int,
+    limit: int = Query(1, ge=1, le=100),
+    db: Session = Depends(get_db)
+):
+    component = db.query(Component).filter(Component.id == component_id).first()
+    if not component:
+        raise HTTPException(status_code=404, detail=f"Component with id {component_id} not found")
+    if component.vehicle_id != vehicle_id:
+        raise HTTPException(status_code=422, detail=f"Component {component_id} does not belong to vehicle {vehicle_id}")
+
+    vehicle = db.query(Vehicle).filter(Vehicle.id == vehicle_id).first()
+    if not vehicle:
+        raise HTTPException(status_code=404, detail=f"Vehicle with id {vehicle_id} not found")
+
+    rows = (
+        db.query(FailureProbability)
+        .filter(FailureProbability.vehicle_id == vehicle_id,
+                FailureProbability.component_id == component_id)
+        .order_by(FailureProbability.created_at.desc())
+        .limit(limit)
+        .all()
+    )
+    return rows
+
+
+@app.get(
+    "/health-assessments/{vehicle_id}/{component_id}"
+)
+def get_health_assessments(
+    vehicle_id: int,
+    component_id: int,
+    limit: int = Query(1, ge=1, le=100),
+    db: Session = Depends(get_db)
+):
+    component = db.query(Component).filter(Component.id == component_id).first()
+    if not component:
+        raise HTTPException(status_code=404, detail=f"Component with id {component_id} not found")
+    if component.vehicle_id != vehicle_id:
+        raise HTTPException(status_code=422, detail=f"Component {component_id} does not belong to vehicle {vehicle_id}")
+
+    vehicle = db.query(Vehicle).filter(Vehicle.id == vehicle_id).first()
+    if not vehicle:
+        raise HTTPException(status_code=404, detail=f"Vehicle with id {vehicle_id} not found")
+
+    rows = (
+        db.query(HealthAssessment)
+        .filter(HealthAssessment.vehicle_id == vehicle_id,
+                HealthAssessment.component_id == component_id)
+        .order_by(HealthAssessment.created_at.desc())
+        .limit(limit)
+        .all()
+    )
+    return rows
+
+
+@app.get(
+    "/simulator/config"
+)
+def get_simulator_configuration():
+    try:
+        return get_simulator_config()
+    except ValueError as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+
+
+@app.post(
+    "/simulator/tick"
+)
+def simulator_tick(
+    payload: SimulatorTickRequest,
+    db: Session = Depends(get_db)
+):
+    return run_simulation_tick(
+        db=db,
+        vehicle_id=payload.vehicle_id,
+        component_id=payload.component_id,
+        profile=payload.profile,
+        scenario=payload.scenario,
+        seed=payload.seed
+    )

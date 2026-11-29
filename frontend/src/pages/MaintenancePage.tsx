@@ -13,6 +13,7 @@ import { Card } from '../components/ui/Card';
 import { EmptyState } from '../components/ui/EmptyState';
 import { Loading } from '../components/ui/Loading';
 import { PageHeader } from '../components/ui/PageHeader';
+import { parseUtcDate } from '../utils/formatters';
 
 const PRIORITY_ORDER: Record<string, number> = { URGENT: 0, HIGH: 1, MEDIUM: 2, LOW: 3, MONITOR: 4 };
 
@@ -161,7 +162,7 @@ export default function MaintenancePage() {
             <KpiCard label="High" value={high} tone={high > 0 ? 'warning' : 'success'} />
             <KpiCard label="Pending" value={pendingCount} tone={pendingCount > 0 ? 'info' : 'neutral'} />
             <KpiCard label="Stale" value={staleCount} tone={staleCount > 0 ? 'warning' : 'success'} />
-            <KpiCard label="Last run" value={new Date(run.generated_at).toLocaleTimeString()} />
+            <KpiCard label="Last run" value={parseUtcDate(run.generated_at)?.toLocaleTimeString() ?? '—'} />
           </div>
 
           <div className="mt-6">

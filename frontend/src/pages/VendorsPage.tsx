@@ -9,7 +9,7 @@ import { EmptyState } from '../components/ui/EmptyState';
 import { Loading } from '../components/ui/Loading';
 import { PageHeader } from '../components/ui/PageHeader';
 import { StatusBadge } from '../components/ui/StatusBadge';
-import { formatNumber } from '../utils/formatters';
+import { formatNumber, parseUtcDate } from '../utils/formatters';
 import type { VendorRecommendation } from '../types/vendor';
 
 export default function VendorsPage() {
@@ -410,7 +410,7 @@ function VendorHistory({ vehicleId, componentId }: { vehicleId: number; componen
         <div key={r.vendor_recommendation_id} className="rounded-lg border border-slate-200 p-3 text-sm dark:border-slate-800">
           <div className="flex items-center justify-between">
             <span className="font-medium">{r.best_vendor?.vendor_name ?? 'No vendor'}</span>
-            <span className="text-xs text-slate-500 dark:text-slate-400">{new Date(r.created_at).toLocaleString()}</span>
+            <span className="text-xs text-slate-500 dark:text-slate-400">{parseUtcDate(r.created_at)?.toLocaleString() ?? '—'}</span>
           </div>
           <div className="mt-1 text-xs text-slate-500 dark:text-slate-400">
             Score {r.best_vendor?.score?.toFixed(4) ?? '—'} · {r.status}

@@ -53,6 +53,30 @@ export interface RandomForestRulResult {
   prediction_id: number;
 }
 
+export interface PersistedRulUncertainty {
+  id: number;
+  vehicle_id: number;
+  component_id: number;
+  predicted_rul: number;
+  uncertainty: number;
+  lower_bound: number;
+  upper_bound: number;
+  prediction_timestamp: string;
+  model_name: string;
+  uncertainty_method: string;
+}
+
+export interface PersistedFailureProbability {
+  id: number;
+  vehicle_id: number;
+  component_id: number;
+  predicted_rul: number;
+  uncertainty: number;
+  failure_probability: number;
+  risk_level: string;
+  created_at: string;
+}
+
 export interface SemanticError {
   error: string;
 }

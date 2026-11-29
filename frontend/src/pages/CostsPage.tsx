@@ -8,7 +8,7 @@ import { Card } from '../components/ui/Card';
 import { EmptyState } from '../components/ui/EmptyState';
 import { Loading } from '../components/ui/Loading';
 import { PageHeader } from '../components/ui/PageHeader';
-import { formatNumber } from '../utils/formatters';
+import { formatNumber, parseUtcDate } from '../utils/formatters';
 
 const SCENARIOS = ['optimistic', 'expected', 'conservative'] as const;
 
@@ -176,7 +176,7 @@ export default function CostsPage() {
             <KpiCard label="Base cost" value={`${data.currency} ${formatNumber(data.base_estimated_cost)}`} />
             <KpiCard label="Contingency" value={`${data.currency} ${formatNumber(data.contingency_amount)}`} />
             <KpiCard label="Vehicles affected" value={data.horizon_summaries?.['90']?.vehicles_affected ?? '—'} />
-            <KpiCard label="Generated" value={new Date(data.generated_at).toLocaleString()} />
+            <KpiCard label="Generated" value={parseUtcDate(data.generated_at)?.toLocaleString() ?? '—'} />
           </div>
 
           {/* Cumulative horizon chart */}

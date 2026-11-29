@@ -2,7 +2,8 @@ import { apiClient } from './client';
 import type {
   FailureProbabilityResult,
   LstmPredictionResult,
-  RandomForestRulResult,
+  PersistedFailureProbability,
+  PersistedRulUncertainty,
   RulUncertaintyResult,
   SemanticError,
   ShapExplanationResult,
@@ -51,11 +52,16 @@ export async function predictRulUncertainty(vehicleId: number, componentId: numb
   return data;
 }
 
-export async function predictRul(vehicleId: number, componentId: number): Promise<RandomForestRulResult> {
-  const { data } = await apiClient.post<RandomForestRulResult | SemanticError>(
-    `/predict-rul/${vehicleId}/${componentId}`,
-    {}
-  );
-  if (isSemanticError(data)) throw new Error(data.error);
+export async function fetchLatestRulUncertainty(vehicleId: number, componentId: number, limit = 1): Promise<PersistedRulUncertainty[]> {
+  const { data } = await apiClient.get<PersistedRulUncertainty[]>(`/rul-uncertainty/${vehicleId}/${componentId}`, {
+    params: { limit },
+  });
+  return data;
+}
+
+export async function fetchLatestFailureProbability(vehicleId: number, componentId: number, limit = 1): Promise<PersistedFailureProbability[]> {
+  const { data } = await apiClient.get<PersistedFailureProbability[]>(`/failure-probability/${vehicleId}/${componentId}`, {
+    params: { limit },
+  });
   return data;
 }
