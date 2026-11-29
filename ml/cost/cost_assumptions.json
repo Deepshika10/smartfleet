@@ -1,0 +1,20 @@
+{
+  "currency": "USD",
+  "contingency_percent": 0.15,
+  "components": {
+    "Brake Pad": {
+      "replacement_part_cost": 3500,
+      "labor_cost": 500,
+      "inspection_cost": 250,
+      "additional_service_cost": 0.00,
+      "notes": "Prototype placeholder only. Replace with verified vendor quotes before operational use."
+    }
+  },
+  "default_component": {
+    "replacement_part_cost": 0.00,
+    "labor_cost": 0.00,
+    "inspection_cost": 0.00,
+    "additional_service_cost": 0.00,
+    "notes": "Prototype placeholder for unconfigured component types."
+  }
+}

@@ -51,11 +51,57 @@ from app.services.health_service import (
 )
 
 from app.schemas.maintenance import RecommendationStatusUpdate
+from app.schemas.procurement import (
+    ProcurementApprovalRequest,
+    ProcurementCancellationRequest,
+    ProcurementRejectionRequest,
+)
+from app.schemas.notification import (
+    NotificationDismissRequest,
+    NotificationResolveRequest,
+)
 from app.services.maintenance_service import (
     get_latest_schedule,
     get_pair_recommendations,
     run_fleet_schedule,
     update_recommendation_status,
+)
+
+from app.services.cost_forecast_service import (
+    get_forecast_history,
+    get_latest_forecast,
+    get_vehicle_forecast,
+    run_cost_forecast,
+)
+
+from app.services.vendor_optimization_service import (
+    get_latest_vendor_schedule,
+    get_pair_vendor_recommendations,
+    get_vendor_history,
+    run_vendor_optimization,
+)
+
+from app.services.notification_service import (
+    dismiss_notification,
+    get_latest_notifications,
+    get_notification,
+    get_notification_history,
+    get_notification_summary,
+    mark_acknowledged,
+    mark_read,
+    resolve_notification,
+    run_notification_processing,
+)
+
+from app.services.procurement_service import (
+    approve_request,
+    cancel_request,
+    get_latest_procurement_run,
+    get_procurement_request,
+    get_request_history,
+    list_procurement_requests,
+    reject_request,
+    run_procurement,
 )
 
 from ml.prediction.rul_predictor import predict_rul
@@ -1080,3 +1126,303 @@ def update_maintenance_recommendation_status(
         recommendation_id=recommendation_id,
         new_status=payload.status
     )
+
+
+@app.post(
+    "/cost-forecast/run"
+)
+def run_cost_forecast_endpoint(
+    scenario: str = Query("expected", description="optimistic | expected | conservative"),
+    horizons: str = Query("30,60,90", description="Comma-separated subset of 30,60,90"),
+    stale_seconds: int = Query(600, ge=1),
+    grace_seconds: int = Query(120, ge=0),
+    db: Session = Depends(get_db)
+):
+    horizon_list = [int(h.strip()) for h in horizons.split(",") if h.strip()]
+    return run_cost_forecast(
+        db=db,
+        scenario=scenario,
+        horizons=horizon_list,
+        stale_seconds=stale_seconds,
+        grace_seconds=grace_seconds,
+    )
+
+
+@app.get(
+    "/cost-forecast/latest"
+)
+def get_latest_cost_forecast(
+    scenario: str = Query(None, description="Filter by scenario"),
+    horizon: int = Query(None, description="Filter events to this horizon"),
+    db: Session = Depends(get_db)
+):
+    return get_latest_forecast(
+        db=db,
+        scenario=scenario,
+        horizon=horizon,
+    )
+
+
+@app.get(
+    "/cost-forecast/history"
+)
+def get_cost_forecast_history(
+    limit: int = Query(20, ge=1, le=100),
+    db: Session = Depends(get_db)
+):
+    return get_forecast_history(db=db, limit=limit)
+
+
+@app.get(
+    "/cost-forecast/{vehicle_id}"
+)
+def get_vehicle_cost_forecast(
+    vehicle_id: int,
+    scenario: str = Query(None, description="Filter by scenario"),
+    horizon: int = Query(90, description="Filter events to this horizon"),
+    db: Session = Depends(get_db)
+):
+    return get_vehicle_forecast(
+        db=db,
+        vehicle_id=vehicle_id,
+        scenario=scenario,
+        horizon=horizon,
+    )
+
+
+@app.post(
+    "/vendor-optimization/run"
+)
+def run_vendor_optimization_endpoint(
+    db: Session = Depends(get_db)
+):
+    return run_vendor_optimization(db=db)
+
+
+@app.get(
+    "/vendor-optimization/latest"
+)
+def get_latest_vendor_optimization(
+    db: Session = Depends(get_db)
+):
+    return get_latest_vendor_schedule(db=db)
+
+
+@app.get(
+    "/vendor-optimization/{vehicle_id}/{component_id}"
+)
+def get_vendor_recommendations(
+    vehicle_id: int,
+    component_id: int,
+    history: bool = Query(False, description="Return full recommendation history"),
+    db: Session = Depends(get_db)
+):
+    return get_pair_vendor_recommendations(
+        db=db,
+        vehicle_id=vehicle_id,
+        component_id=component_id,
+        history=history
+    )
+
+
+@app.get(
+    "/vendor-optimization/history"
+)
+def get_vendor_optimization_history(
+    limit: int = Query(20, ge=1, le=100),
+    db: Session = Depends(get_db)
+):
+    return get_vendor_history(db=db, limit=limit)
+
+
+@app.post(
+    "/procurement-requests/run"
+)
+def run_procurement_requests(
+    db: Session = Depends(get_db)
+):
+    return run_procurement(db=db)
+
+
+@app.get(
+    "/procurement-requests/latest"
+)
+def get_latest_procurement_requests(
+    db: Session = Depends(get_db)
+):
+    return get_latest_procurement_run(db=db)
+
+
+@app.get(
+    "/procurement-requests/{request_id}"
+)
+def get_procurement_request_by_id(
+    request_id: str,
+    db: Session = Depends(get_db)
+):
+    return get_procurement_request(db=db, request_id=request_id)
+
+
+@app.get(
+    "/procurement-requests"
+)
+def list_procurement_requests_endpoint(
+    vehicle_id: int = Query(None),
+    component_id: int = Query(None),
+    status: str = Query(None),
+    limit: int = Query(50, ge=1, le=200),
+    db: Session = Depends(get_db)
+):
+    return list_procurement_requests(
+        db=db, vehicle_id=vehicle_id, component_id=component_id,
+        status=status, limit=limit
+    )
+
+
+@app.get(
+    "/procurement-requests/{request_id}/history"
+)
+def get_procurement_request_history(
+    request_id: str,
+    db: Session = Depends(get_db)
+):
+    return get_request_history(db=db, request_id=request_id)
+
+
+@app.patch(
+    "/procurement-requests/{request_id}/approve"
+)
+def approve_procurement_request(
+    request_id: str,
+    payload: ProcurementApprovalRequest,
+    db: Session = Depends(get_db)
+):
+    return approve_request(
+        db=db, request_id=request_id, reason=payload.reason,
+        approved_by=payload.approved_by
+    )
+
+
+@app.patch(
+    "/procurement-requests/{request_id}/reject"
+)
+def reject_procurement_request(
+    request_id: str,
+    payload: ProcurementRejectionRequest,
+    db: Session = Depends(get_db)
+):
+    return reject_request(db=db, request_id=request_id, reason=payload.reason)
+
+
+@app.patch(
+    "/procurement-requests/{request_id}/cancel"
+)
+def cancel_procurement_request(
+    request_id: str,
+    payload: ProcurementCancellationRequest,
+    db: Session = Depends(get_db)
+):
+    return cancel_request(db=db, request_id=request_id, reason=payload.reason)
+
+
+@app.post(
+    "/notifications/process"
+)
+def process_notifications(
+    vehicle_id: int = Query(None),
+    component_id: int = Query(None),
+    db: Session = Depends(get_db)
+):
+    return run_notification_processing(db=db, vehicle_id=vehicle_id, component_id=component_id)
+
+
+@app.get(
+    "/notifications/latest"
+)
+def get_latest_notifications_endpoint(
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    unread_only: bool = Query(False),
+    category: str = Query(None),
+    severity: str = Query(None),
+    vehicle_id: int = Query(None),
+    component_id: int = Query(None),
+    db: Session = Depends(get_db)
+):
+    return get_latest_notifications(
+        db=db, limit=limit, offset=offset, unread_only=unread_only,
+        category=category, severity=severity, vehicle_id=vehicle_id,
+        component_id=component_id
+    )
+
+
+@app.get(
+    "/notifications/summary"
+)
+def get_notifications_summary(
+    db: Session = Depends(get_db)
+):
+    return get_notification_summary(db=db)
+
+
+@app.get(
+    "/notifications/history"
+)
+def get_notifications_history(
+    limit: int = Query(50, ge=1, le=200),
+    db: Session = Depends(get_db)
+):
+    return get_notification_history(db=db, limit=limit)
+
+
+@app.get(
+    "/notifications/{notification_id}"
+)
+def get_notification_by_id(
+    notification_id: str,
+    db: Session = Depends(get_db)
+):
+    return get_notification(db=db, notification_id=notification_id)
+
+
+@app.patch(
+    "/notifications/{notification_id}/read"
+)
+def read_notification(
+    notification_id: str,
+    db: Session = Depends(get_db)
+):
+    return mark_read(db=db, notification_id=notification_id)
+
+
+@app.patch(
+    "/notifications/{notification_id}/acknowledge"
+)
+def acknowledge_notification(
+    notification_id: str,
+    db: Session = Depends(get_db)
+):
+    return mark_acknowledged(db=db, notification_id=notification_id)
+
+
+@app.patch(
+    "/notifications/{notification_id}/resolve"
+)
+def resolve_notification_endpoint(
+    notification_id: str,
+    payload: NotificationResolveRequest,
+    db: Session = Depends(get_db)
+):
+    return resolve_notification(db=db, notification_id=notification_id, reason=payload.reason)
+
+
+@app.patch(
+    "/notifications/{notification_id}/dismiss"
+)
+def dismiss_notification_endpoint(
+    notification_id: str,
+    payload: NotificationDismissRequest = None,
+    db: Session = Depends(get_db)
+):
+    reason = payload.reason if payload else None
+    return dismiss_notification(db=db, notification_id=notification_id, reason=reason)

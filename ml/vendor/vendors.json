@@ -1,0 +1,78 @@
+{
+  "currency": "INR",
+  "required_quantity": 1,
+  "vendors": [
+    {
+      "vendor_id": "VND-001",
+      "vendor_name": "Alpha Brake Supply",
+      "component_type": "Brake Pad",
+      "active": true,
+      "price": 1800.00,
+      "stock_quantity": 12,
+      "lead_time_days": 2,
+      "rating": 4.6,
+      "warranty_months": 12,
+      "notes": "Synthetic prototype vendor data only."
+    },
+    {
+      "vendor_id": "VND-002",
+      "vendor_name": "Beta Auto Parts",
+      "component_type": "Brake Pad",
+      "active": true,
+      "price": 1500.00,
+      "stock_quantity": 4,
+      "lead_time_days": 5,
+      "rating": 4.1,
+      "warranty_months": 6,
+      "notes": "Synthetic prototype vendor data only."
+    },
+    {
+      "vendor_id": "VND-003",
+      "vendor_name": "Gamma Components",
+      "component_type": "Brake Pad",
+      "active": true,
+      "price": 2200.00,
+      "stock_quantity": 20,
+      "lead_time_days": 1,
+      "rating": 4.8,
+      "warranty_months": 24,
+      "notes": "Synthetic prototype vendor data only."
+    },
+    {
+      "vendor_id": "VND-004",
+      "vendor_name": "Delta Motors Spares",
+      "component_type": "Brake Pad",
+      "active": true,
+      "price": 1350.00,
+      "stock_quantity": 0,
+      "lead_time_days": 3,
+      "rating": 3.9,
+      "warranty_months": 3,
+      "notes": "Synthetic prototype vendor data only."
+    },
+    {
+      "vendor_id": "VND-005",
+      "vendor_name": "Epsilon Brake Works",
+      "component_type": "Brake Pad",
+      "active": false,
+      "price": 1100.00,
+      "stock_quantity": 8,
+      "lead_time_days": 4,
+      "rating": 4.0,
+      "warranty_months": 12,
+      "notes": "Synthetic prototype vendor data only."
+    },
+    {
+      "vendor_id": "VND-006",
+      "vendor_name": "Zeta Auto Supply",
+      "component_type": "Brake Pad",
+      "active": true,
+      "price": 1650.00,
+      "stock_quantity": 6,
+      "lead_time_days": 7,
+      "rating": 4.3,
+      "warranty_months": 18,
+      "notes": "Synthetic prototype vendor data only."
+    }
+  ]
+}
