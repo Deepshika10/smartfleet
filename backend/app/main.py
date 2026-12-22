@@ -20,13 +20,34 @@ from app.models.sensor_reading import SensorReading
 from app.schemas.vehicle import VehicleCreate
 from app.schemas.component import ComponentCreate
 from app.schemas.sensor_reading import SensorReadingCreate
+from app.schemas.tire import validate_mileage_monotonic, validate_tire_reading
+from app.schemas.engine_oil import (
+    validate_engine_hours_monotonic,
+    validate_engine_oil_reading,
+)
+from app.schemas.battery import (
+    validate_battery_reading,
+    validate_charge_cycles_monotonic,
+)
 from app.models.failure_probability import FailureProbability
 from app.models.health_assessment import HealthAssessment
 from app.models.digital_twin import DigitalTwinState
+from app.services.component_guard import (
+    require_brake_pad_component,
+    require_component_types,
+)
+from app.schemas.component_prediction import ComponentPredictionResponse
+from app.services.component_prediction_service import predict_component_analytics
 from app.services.digital_twin_service import (
+    SUPPORTED_COMPONENT_TYPES,
+    NON_BRAKE_COMPONENT_TYPES,
+    assess_component_health,
+    build_state_from_health,
     calculate_health_score,
     determine_status,
-    calculate_degradation_rate
+    calculate_degradation_rate,
+    reading_to_record,
+    serialize_state,
 )
 from datetime import datetime
 from app.models.prediction import RULPrediction
@@ -262,14 +283,218 @@ def create_sensor_reading(
     if not component:
         raise HTTPException(status_code=404, detail=f"Component with id {reading.component_id} not found")
 
-    new_reading = SensorReading(
-        vehicle_id=reading.vehicle_id,
-        component_id=reading.component_id,
-        temperature=reading.temperature,
-        thickness=reading.thickness,
-        braking_frequency=reading.braking_frequency,
-        mileage=reading.mileage
-    )
+    if component.component_type == "Tire":
+        errors: list = []
+        for field_name in ("temperature", "thickness", "braking_frequency"):
+            if getattr(reading, field_name) is not None:
+                errors.append(f"unexpected_field_for_tire:{field_name}")
+
+        cleaned, validation_errors = validate_tire_reading(
+            {
+                "tread_depth_mm": reading.tread_depth_mm,
+                "tire_pressure_psi": reading.tire_pressure_psi,
+                "tire_temperature_c": reading.tire_temperature_c,
+                "mileage": reading.mileage,
+                "alignment_status": reading.alignment_status,
+            }
+        )
+        errors.extend(validation_errors)
+
+        if not errors:
+            latest_reading = (
+                db.query(SensorReading)
+                .filter(
+                    SensorReading.vehicle_id == reading.vehicle_id,
+                    SensorReading.component_id == reading.component_id,
+                )
+                .order_by(SensorReading.timestamp.desc())
+                .first()
+            )
+            if latest_reading is not None and latest_reading.mileage is not None:
+                errors.extend(
+                    validate_mileage_monotonic(cleaned["mileage"], latest_reading.mileage)
+                )
+
+        if errors:
+            raise HTTPException(
+                status_code=422, detail="Invalid tire telemetry: " + "; ".join(errors)
+            )
+
+        new_reading = SensorReading(
+            vehicle_id=reading.vehicle_id,
+            component_id=reading.component_id,
+            tread_depth_mm=cleaned["tread_depth_mm"],
+            tire_pressure_psi=cleaned["tire_pressure_psi"],
+            tire_temperature_c=cleaned["tire_temperature_c"],
+            alignment_status=cleaned["alignment_status"],
+            temperature=None,
+            thickness=None,
+            braking_frequency=None,
+            mileage=cleaned["mileage"],
+        )
+    elif component.component_type == "Engine Oil":
+        errors: list = []
+        for field_name in ("temperature", "thickness", "braking_frequency",
+                           "tread_depth_mm", "tire_pressure_psi",
+                           "tire_temperature_c", "alignment_status"):
+            if getattr(reading, field_name) is not None:
+                errors.append(f"unexpected_field_for_engine_oil:{field_name}")
+
+        cleaned, validation_errors = validate_engine_oil_reading(
+            {
+                "oil_temperature_c": reading.oil_temperature_c,
+                "oil_viscosity_cst": reading.oil_viscosity_cst,
+                "oil_pressure_bar": reading.oil_pressure_bar,
+                "oil_contamination_pct": reading.oil_contamination_pct,
+                "engine_hours": reading.engine_hours,
+                "mileage": reading.mileage,
+            }
+        )
+        errors.extend(validation_errors)
+
+        if not errors:
+            latest_reading = (
+                db.query(SensorReading)
+                .filter(
+                    SensorReading.vehicle_id == reading.vehicle_id,
+                    SensorReading.component_id == reading.component_id,
+                )
+                .order_by(SensorReading.timestamp.desc())
+                .first()
+            )
+            if latest_reading is not None:
+                if latest_reading.mileage is not None:
+                    errors.extend(
+                        validate_mileage_monotonic(cleaned["mileage"], latest_reading.mileage)
+                    )
+                # engine_hours monotonicity is checked independently against
+                # the latest persisted engine_hours for this component.
+                latest_hours = getattr(latest_reading, "engine_hours", None)
+                if latest_hours is not None:
+                    errors.extend(
+                        validate_engine_hours_monotonic(cleaned["engine_hours"], latest_hours)
+                    )
+
+        if errors:
+            raise HTTPException(
+                status_code=422, detail="Invalid engine oil telemetry: " + "; ".join(errors)
+            )
+
+        new_reading = SensorReading(
+            vehicle_id=reading.vehicle_id,
+            component_id=reading.component_id,
+            oil_temperature_c=cleaned["oil_temperature_c"],
+            oil_viscosity_cst=cleaned["oil_viscosity_cst"],
+            oil_pressure_bar=cleaned["oil_pressure_bar"],
+            oil_contamination_pct=cleaned["oil_contamination_pct"],
+            engine_hours=cleaned["engine_hours"],
+            temperature=None,
+            thickness=None,
+            braking_frequency=None,
+            tread_depth_mm=None,
+            tire_pressure_psi=None,
+            tire_temperature_c=None,
+            alignment_status=None,
+            mileage=cleaned["mileage"],
+        )
+    elif component.component_type == "Battery":
+        errors: list = []
+        for field_name in ("temperature", "thickness", "braking_frequency",
+                           "tread_depth_mm", "tire_pressure_psi",
+                           "tire_temperature_c", "alignment_status",
+                           "oil_temperature_c", "oil_viscosity_cst",
+                           "oil_pressure_bar", "oil_contamination_pct",
+                           "engine_hours"):
+            if getattr(reading, field_name) is not None:
+                errors.append(f"unexpected_field_for_battery:{field_name}")
+
+        cleaned, validation_errors = validate_battery_reading(
+            {
+                "state_of_charge_pct": reading.state_of_charge_pct,
+                "battery_temperature_c": reading.battery_temperature_c,
+                "charge_cycles": reading.charge_cycles,
+                "internal_resistance_mohm": reading.internal_resistance_mohm,
+                "voltage_v": reading.voltage_v,
+                "mileage": reading.mileage,
+            }
+        )
+        errors.extend(validation_errors)
+
+        if not errors:
+            latest_reading = (
+                db.query(SensorReading)
+                .filter(
+                    SensorReading.vehicle_id == reading.vehicle_id,
+                    SensorReading.component_id == reading.component_id,
+                )
+                .order_by(SensorReading.timestamp.desc())
+                .first()
+            )
+            if latest_reading is not None:
+                if latest_reading.mileage is not None:
+                    errors.extend(
+                        validate_mileage_monotonic(cleaned["mileage"], latest_reading.mileage)
+                    )
+                # EFC monotonicity is checked independently against the
+                # latest persisted charge_cycles for this component.
+                latest_cycles = getattr(latest_reading, "charge_cycles", None)
+                if latest_cycles is not None:
+                    errors.extend(
+                        validate_charge_cycles_monotonic(cleaned["charge_cycles"], latest_cycles)
+                    )
+
+        if errors:
+            raise HTTPException(
+                status_code=422, detail="Invalid battery telemetry: " + "; ".join(errors)
+            )
+
+        new_reading = SensorReading(
+            vehicle_id=reading.vehicle_id,
+            component_id=reading.component_id,
+            state_of_charge_pct=cleaned["state_of_charge_pct"],
+            battery_temperature_c=cleaned["battery_temperature_c"],
+            charge_cycles=cleaned["charge_cycles"],
+            internal_resistance_mohm=cleaned["internal_resistance_mohm"],
+            voltage_v=cleaned["voltage_v"],
+            temperature=None,
+            thickness=None,
+            braking_frequency=None,
+            tread_depth_mm=None,
+            tire_pressure_psi=None,
+            tire_temperature_c=None,
+            alignment_status=None,
+            oil_temperature_c=None,
+            oil_viscosity_cst=None,
+            oil_pressure_bar=None,
+            oil_contamination_pct=None,
+            engine_hours=None,
+            mileage=cleaned["mileage"],
+        )
+    else:
+        # Brake Pad (and any other existing type): preserve exact behavior —
+        # all four brake fields are required, tire fields are ignored as before.
+        missing = [
+            field_name
+            for field_name in ("temperature", "thickness", "braking_frequency", "mileage")
+            if getattr(reading, field_name) is None
+        ]
+        if missing:
+            raise HTTPException(
+                status_code=422,
+                detail=[
+                    {"type": "missing", "loc": ["body", field_name], "msg": "Field required"}
+                    for field_name in missing
+                ],
+            )
+
+        new_reading = SensorReading(
+            vehicle_id=reading.vehicle_id,
+            component_id=reading.component_id,
+            temperature=reading.temperature,
+            thickness=reading.thickness,
+            braking_frequency=reading.braking_frequency,
+            mileage=reading.mileage
+        )
 
     db.add(new_reading)
 
@@ -332,6 +557,50 @@ def get_sensor_readings(
     )
     return readings
 
+
+def _update_component_digital_twin(
+    db: Session,
+    vehicle_id: int,
+    component_id: int,
+    component_type: str,
+):
+    """Append a component-aware Digital Twin state for Tire/Oil/Battery.
+
+    Reads only persisted telemetry for the exact vehicle/component. Never runs
+    prediction inference. Unavailable health/degradation is stored as NULL.
+    """
+    readings = (
+        db.query(SensorReading)
+        .filter(
+            SensorReading.vehicle_id == vehicle_id,
+            SensorReading.component_id == component_id,
+        )
+        .order_by(SensorReading.timestamp.asc(), SensorReading.id.asc())
+        .all()
+    )
+    records = [reading_to_record(reading, component_type) for reading in readings]
+    health_result = assess_component_health(
+        component_type,
+        records,
+        vehicle_id=vehicle_id,
+        component_id=component_id,
+    )
+    latest_reading = readings[-1] if readings else None
+    new_state = build_state_from_health(health_result, reading=latest_reading)
+    # Ensure identity is always set even when there is no telemetry at all.
+    new_state.vehicle_id = vehicle_id
+    new_state.component_id = component_id
+
+    db.add(new_state)
+    db.commit()
+    db.refresh(new_state)
+
+    return {
+        "message": "Digital Twin updated successfully",
+        "digital_twin": serialize_state(new_state, component_type=component_type),
+    }
+
+
 @app.post(
     "/digital-twin/update/{vehicle_id}/{component_id}"
 )
@@ -340,6 +609,19 @@ def update_digital_twin(
     component_id: int,
     db: Session = Depends(get_db)
 ):
+
+    component = require_component_types(
+        db,
+        vehicle_id,
+        component_id,
+        SUPPORTED_COMPONENT_TYPES,
+        purpose="Digital Twin",
+    )
+
+    if component.component_type != "Brake Pad":
+        return _update_component_digital_twin(
+            db, vehicle_id, component_id, component.component_type
+        )
 
     # ---------------------------------------
     # Get latest sensor reading
@@ -450,6 +732,8 @@ def update_digital_twin(
 
         component_id=component_id,
 
+        component_type="Brake Pad",
+
         health_score=health_score,
 
         degradation_rate=degradation_rate,
@@ -518,6 +802,111 @@ def update_digital_twin(
     }
 
 @app.get(
+    "/digital-twin/overview/{vehicle_id}"
+)
+def get_digital_twin_overview(
+    vehicle_id: int,
+    db: Session = Depends(get_db)
+):
+    """Latest Digital Twin state for every component owned by a vehicle.
+
+    Registered before the component-level ``/digital-twin/{vehicle_id}/{component_id}``
+    route so ``overview`` is never parsed as a vehicle id. Components without a
+    persisted state are reported explicitly (no fabricated zeros); insufficient
+    data serializes as NULL health with ``INSUFFICIENT_DATA`` status.
+    """
+    vehicle = (
+        db.query(Vehicle)
+        .filter(Vehicle.id == vehicle_id)
+        .first()
+    )
+    if not vehicle:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Vehicle with id {vehicle_id} not found",
+        )
+
+    components = (
+        db.query(Component)
+        .filter(Component.vehicle_id == vehicle_id)
+        .order_by(Component.id.asc())
+        .all()
+    )
+
+    entries = []
+    missing_component_ids = []
+    for component in components:
+        state = (
+            db.query(DigitalTwinState)
+            .filter(
+                DigitalTwinState.vehicle_id == vehicle_id,
+                DigitalTwinState.component_id == component.id,
+            )
+            .order_by(
+                DigitalTwinState.last_updated.desc().nulls_last(),
+                DigitalTwinState.id.desc(),
+            )
+            .first()
+        )
+        if state is None:
+            missing_component_ids.append(component.id)
+            entries.append({
+                "component_id": component.id,
+                "component_type": component.component_type,
+                "component_serial_number": component.component_serial_number,
+                "has_state": False,
+                "error": "No Digital Twin state found",
+                "health_score": None,
+                "health_status": None,
+                "health_confidence": None,
+                "status": None,
+                "degradation": {
+                    "available": False,
+                    "value": None,
+                    "metric": None,
+                    "unit": None,
+                    "basis": None,
+                    "reason": "no_digital_twin_state",
+                },
+                "health_indicators": [],
+                "abnormal_flags": [],
+                "data_sufficiency": {},
+                "quality_flags": ["no_digital_twin_state"],
+                "last_updated": None,
+            })
+            continue
+
+        serialized = serialize_state(
+            state, component_type=component.component_type
+        )
+        entries.append({
+            "component_id": component.id,
+            "component_type": component.component_type,
+            "component_serial_number": component.component_serial_number,
+            "has_state": True,
+            "health_score": serialized["health_score"],
+            "health_status": serialized["health_status"],
+            "health_confidence": serialized["health_confidence"],
+            "status": serialized["status"],
+            "degradation": serialized["degradation"],
+            "health_indicators": serialized["health_indicators"],
+            "abnormal_flags": serialized["abnormal_flags"],
+            "data_sufficiency": serialized["data_sufficiency"],
+            "quality_flags": serialized["quality_flags"],
+            "last_updated": serialized["last_updated"],
+            "digital_twin": serialized,
+        })
+
+    return {
+        "vehicle_id": vehicle.id,
+        "vehicle_identifier": vehicle.vehicle_id,
+        "component_count": len(components),
+        "components": entries,
+        "missing_component_ids": missing_component_ids,
+    }
+
+
+@app.get(
     "/digital-twin/{vehicle_id}/{component_id}"
 )
 def get_digital_twin(
@@ -533,7 +922,8 @@ def get_digital_twin(
             DigitalTwinState.component_id == component_id
         )
         .order_by(
-            DigitalTwinState.last_updated.desc()
+            DigitalTwinState.last_updated.desc().nulls_last(),
+            DigitalTwinState.id.desc()
         )
         .first()
     )
@@ -545,38 +935,81 @@ def get_digital_twin(
                 "Digital Twin state not found"
         }
 
+    # Resolve component type for legacy rows that predate the column. Does not
+    # change the missing-state behavior above.
+    component = (
+        db.query(Component)
+        .filter(Component.id == component_id)
+        .first()
+    )
+
+    return serialize_state(
+        state,
+        component_type=component.component_type if component else None,
+    )
+
+
+@app.get(
+    "/digital-twin/{vehicle_id}/{component_id}/history"
+)
+def get_digital_twin_history(
+    vehicle_id: int,
+    component_id: int,
+    limit: int = Query(50, ge=1, le=200),
+    db: Session = Depends(get_db)
+):
+    """Return append-only Digital Twin history, newest first.
+
+    Never updates or overwrites previous states.
+    """
+    component = require_component_types(
+        db,
+        vehicle_id,
+        component_id,
+        SUPPORTED_COMPONENT_TYPES,
+        purpose="Digital Twin history",
+    )
+
+    states = (
+        db.query(DigitalTwinState)
+        .filter(
+            DigitalTwinState.vehicle_id == vehicle_id,
+            DigitalTwinState.component_id == component_id
+        )
+        .order_by(
+            DigitalTwinState.last_updated.desc().nulls_last(),
+            DigitalTwinState.id.desc()
+        )
+        .limit(limit)
+        .all()
+    )
+
     return {
-
-        "vehicle_id":
-            state.vehicle_id,
-
-        "component_id":
-            state.component_id,
-
-        "health_score":
-            state.health_score,
-
-        "degradation_rate":
-            state.degradation_rate,
-
-        "temperature":
-            state.current_temperature,
-
-        "thickness":
-            state.current_thickness,
-
-        "braking_frequency":
-            state.current_braking_frequency,
-
-        "mileage":
-            state.current_mileage,
-
-        "status":
-            state.status,
-
-        "last_updated":
-            state.last_updated
+        "vehicle_id": vehicle_id,
+        "component_id": component_id,
+        "component_type": component.component_type,
+        "states": [
+            serialize_state(state, component_type=component.component_type)
+            for state in states
+        ],
     }
+
+@app.post(
+    "/component-predictions/{vehicle_id}/{component_id}",
+    response_model=ComponentPredictionResponse,
+)
+def predict_component(
+    vehicle_id: int,
+    component_id: int,
+    db: Session = Depends(get_db),
+):
+    """Additive on-demand prediction endpoint for Tire, Engine Oil and Battery.
+
+    Brake Pad remains served exclusively by its existing endpoints and is
+    rejected here with HTTP 422. No database rows are written.
+    """
+    return predict_component_analytics(db, vehicle_id, component_id)
+
 
 @app.post(
     "/predict-rul/{vehicle_id}/{component_id}"
@@ -586,6 +1019,8 @@ def predict_vehicle_rul(
     component_id: int,
     db: Session = Depends(get_db)
 ):
+
+    require_brake_pad_component(db, vehicle_id, component_id)
 
     # ---------------------------------------
     # Get latest sensor reading
@@ -684,6 +1119,8 @@ def predict_rul_uncertainty(
     component_id: int,
     db: Session = Depends(get_db)
 ):
+
+    require_brake_pad_component(db, vehicle_id, component_id)
 
     # ---------------------------------------
     # Get latest sensor reading
@@ -807,6 +1244,8 @@ def predict_lstm(
     db: Session = Depends(get_db)
 ):
 
+    require_brake_pad_component(db, vehicle_id, component_id)
+
     # ---------------------------------------
     # Get sensor readings
     # ---------------------------------------
@@ -919,6 +1358,8 @@ def explain_lstm_prediction_endpoint(
     db: Session = Depends(get_db)
 ):
 
+    require_brake_pad_component(db, vehicle_id, component_id)
+
     # ---------------------------------------
     # Get sensor readings
     # ---------------------------------------
@@ -1016,6 +1457,11 @@ def predict_failure_probability_endpoint(
     db: Session = Depends(get_db)
 ):
     # ---------------------------------------
+    # Validate vehicle / component (Brake Pad only)
+    # ---------------------------------------
+    require_brake_pad_component(db, vehicle_id, component_id)
+
+    # ---------------------------------------
     # Get latest RUL uncertainty record
     # ---------------------------------------
     latest_uncertainty = (
@@ -1034,23 +1480,6 @@ def predict_failure_probability_endpoint(
         return {
             "error": "No RUL uncertainty record found for this vehicle/component"
         }
-
-    # ---------------------------------------
-    # Validate vehicle and component exist
-    # ---------------------------------------
-    vehicle = db.query(Vehicle).filter(Vehicle.id == vehicle_id).first()
-    if not vehicle:
-        raise HTTPException(
-            status_code=404,
-            detail=f"Vehicle with id {vehicle_id} not found"
-        )
-
-    component = db.query(Component).filter(Component.id == component_id).first()
-    if not component:
-        raise HTTPException(
-            status_code=404,
-            detail=f"Component with id {component_id} not found"
-        )
 
     # ---------------------------------------
     # Extract predicted RUL and uncertainty
@@ -1479,15 +1908,7 @@ def get_rul_uncertainty(
     limit: int = Query(1, ge=1, le=100),
     db: Session = Depends(get_db)
 ):
-    component = db.query(Component).filter(Component.id == component_id).first()
-    if not component:
-        raise HTTPException(status_code=404, detail=f"Component with id {component_id} not found")
-    if component.vehicle_id != vehicle_id:
-        raise HTTPException(status_code=422, detail=f"Component {component_id} does not belong to vehicle {vehicle_id}")
-
-    vehicle = db.query(Vehicle).filter(Vehicle.id == vehicle_id).first()
-    if not vehicle:
-        raise HTTPException(status_code=404, detail=f"Vehicle with id {vehicle_id} not found")
+    require_brake_pad_component(db, vehicle_id, component_id)
 
     rows = (
         db.query(RULUncertainty)
@@ -1509,15 +1930,7 @@ def get_failure_probability(
     limit: int = Query(1, ge=1, le=100),
     db: Session = Depends(get_db)
 ):
-    component = db.query(Component).filter(Component.id == component_id).first()
-    if not component:
-        raise HTTPException(status_code=404, detail=f"Component with id {component_id} not found")
-    if component.vehicle_id != vehicle_id:
-        raise HTTPException(status_code=422, detail=f"Component {component_id} does not belong to vehicle {vehicle_id}")
-
-    vehicle = db.query(Vehicle).filter(Vehicle.id == vehicle_id).first()
-    if not vehicle:
-        raise HTTPException(status_code=404, detail=f"Vehicle with id {vehicle_id} not found")
+    require_brake_pad_component(db, vehicle_id, component_id)
 
     rows = (
         db.query(FailureProbability)
@@ -1563,9 +1976,12 @@ def get_health_assessments(
 @app.get(
     "/simulator/config"
 )
-def get_simulator_configuration():
+def get_simulator_configuration(
+    component_id: int = Query(None, description="Optional component ID to resolve multi-component vehicles"),
+    db: Session = Depends(get_db)
+):
     try:
-        return get_simulator_config()
+        return get_simulator_config(db, component_id=component_id)
     except ValueError as exc:
         raise HTTPException(status_code=500, detail=str(exc))
 

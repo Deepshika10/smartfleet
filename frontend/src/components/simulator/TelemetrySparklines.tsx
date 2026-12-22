@@ -3,7 +3,15 @@ import type { SensorReading } from '../../api/sensorReadings';
 
 interface TelemetrySparklinesProps {
   readings: SensorReading[];
+  /** Metrics plotted; keys must resolve to numeric readings (non-numeric values are skipped). */
+  metrics?: Array<{ key: string; label: string; unit: string; color: string }>;
 }
+
+const DEFAULT_METRICS = [
+  { key: 'temperature', label: 'Temperature', unit: '°C', color: 'stroke-amber-500' },
+  { key: 'braking_frequency', label: 'Braking frequency', unit: '', color: 'stroke-blue-500' },
+  { key: 'mileage', label: 'Mileage', unit: 'km', color: 'stroke-emerald-500' },
+];
 
 function Sparkline({ values, label, unit, color }: { values: number[]; label: string; unit: string; color: string }) {
   const finite = values.filter((v) => Number.isFinite(v));
@@ -42,12 +50,21 @@ function Sparkline({ values, label, unit, color }: { values: number[]; label: st
   );
 }
 
-export function TelemetrySparklines({ readings }: TelemetrySparklinesProps) {
+export function TelemetrySparklines({ readings, metrics = DEFAULT_METRICS }: TelemetrySparklinesProps) {
   return (
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-      <Sparkline values={readings.map((r) => r.temperature)} label="Temperature" unit="°C" color="stroke-amber-500" />
-      <Sparkline values={readings.map((r) => r.braking_frequency)} label="Braking frequency" unit="" color="stroke-blue-500" />
-      <Sparkline values={readings.map((r) => r.mileage)} label="Mileage" unit="km" color="stroke-emerald-500" />
+      {metrics.map((m) => (
+        <Sparkline
+          key={m.key}
+          values={readings.map((r) => {
+            const v = (r as unknown as Record<string, unknown>)[m.key];
+            return typeof v === 'number' ? v : NaN;
+          })}
+          label={m.label}
+          unit={m.unit}
+          color={m.color}
+        />
+      ))}
     </div>
   );
 }

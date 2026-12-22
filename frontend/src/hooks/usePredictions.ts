@@ -8,20 +8,28 @@ import {
   predictLstm,
 } from '../api/predictions';
 
-export function usePersistedRulUncertainty(vehicleId: number | null, componentId: number | null) {
+export function usePersistedRulUncertainty(
+  vehicleId: number | null,
+  componentId: number | null,
+  enabled = true
+) {
   return useQuery({
     queryKey: ['rulUncertainty', 'latest', vehicleId, componentId],
     queryFn: () => fetchLatestRulUncertainty(vehicleId as number, componentId as number, 1),
-    enabled: vehicleId !== null && componentId !== null,
+    enabled: enabled && vehicleId !== null && componentId !== null,
     staleTime: 30_000,
   });
 }
 
-export function usePersistedFailureProbability(vehicleId: number | null, componentId: number | null) {
+export function usePersistedFailureProbability(
+  vehicleId: number | null,
+  componentId: number | null,
+  enabled = true
+) {
   return useQuery({
     queryKey: ['failureProbability', 'latest', vehicleId, componentId],
     queryFn: () => fetchLatestFailureProbability(vehicleId as number, componentId as number, 1),
-    enabled: vehicleId !== null && componentId !== null,
+    enabled: enabled && vehicleId !== null && componentId !== null,
     staleTime: 30_000,
   });
 }

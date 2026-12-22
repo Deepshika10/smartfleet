@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 
 import { runSimulatorTick } from '../api/simulator';
 import type { SimulatorEvent, SimulatorState, SimulatorTickResult } from '../types/simulator';
+import { formatTickMessage } from '../utils/tickMessage';
 
 export interface UseSimulatorOptions {
   vehicleId: number | null;
@@ -78,7 +79,7 @@ export function useSimulator(options: UseSimulatorOptions) {
         id: `${Date.now()}-${ticksRef.current}`,
         timestamp: new Date().toISOString(),
         type: 'tick_success' as const,
-        message: `Reading ${result.reading_id}: thickness ${result.thickness.toFixed(2)} mm, temp ${result.temperature.toFixed(1)} °C`,
+        message: formatTickMessage(result),
       }, ...prev].slice(0, 50));
 
       queryClient.invalidateQueries({

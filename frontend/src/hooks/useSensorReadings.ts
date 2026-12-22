@@ -6,7 +6,7 @@ export function useSensorReadings(vehicleId: number | null, componentId: number 
   return useQuery({
     queryKey: ['sensorReadings', vehicleId, componentId, limit],
     queryFn: () => fetchSensorReadings({ vehicleId: vehicleId ?? undefined, componentId: componentId ?? undefined, limit }),
-    enabled: vehicleId !== null || componentId !== null,
+    enabled: vehicleId !== null && componentId !== null,
     staleTime: 15_000,
   });
 }

@@ -21,3 +21,9 @@ node_modules/
 
 # Logs
 *.log*.pkl
+
+# Generated tire training data and artifacts
+ml/data/tire_training_data*.csv
+ml/models/tire/
+ml/data/engine_oil_training_data*.csv
+ml/data/battery_training_data*.csv

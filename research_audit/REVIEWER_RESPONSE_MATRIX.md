@@ -1,0 +1,17 @@
+# Reviewer Response Matrix (evidence = this codebase; no invented results)
+
+| Reviewer | Concern | Implementation evidence | Status | Required action | Suggested paper revision |
+|---|---|---|---|---|---|
+| R1 | Multi-agent overclaims | Root `agents/`,`notifications/`,`vendor_service/` EMPTY (0 files); orchestration is monolith `main.py` + services + rules | Unsupported | Remove "multi-agent" or reframe as modular services | "Modular service pipeline (not autonomous agents)" |
+| R1/R2 | Missing quantitative evaluation | This audit supplies run-separated RF 0.07/0.13/0.9998 vs LSTM 3.11/4.12/0.8348; PICP95 0.417/MPIW 3.92 | Partially supported (new) | Insert comparison table + split description + leakage caveat | Add § Results table + "synthetic, same 20 held-out runs" |
+| R1/R2 | Synthetic telemetry limits | `generate_training_data.py` heuristic; live sims uniform wear; 100 runs/32,588 rows; corr(T,RUL)=0.91 | Supported (as limitation) | Disclose generator equations + seed absence | "Synthetic heuristic data; no real-world validation" |
+| R2 | "Physics-informed" justification | Live wear `U(lo,hi)` independent of braking/temp (`brake_pad_simulator.py:47-55`); no Archard | Incorrect | Drop term or downgrade | "Empirical degradation model (not physics-based)" |
+| R2 | Figure 1 uncertainty inconsistency (46.13±0.04) | Code gives ±1.96σ with typical σ≈1.0; measured PICP95 0.417; claimed σ≈0.02 not reproduced | Incorrect/unverified | Replace figure or recompute from code; report calibration | Plot mean±1.96σ + state PICP/MPIW; mark old figure superseded |
+| R2 | RUL trend plausibility | RUL deterministic `(T-3)/(wr·10)`; LSTM R² 0.83, MAE 3.1 d; RF near-exact | Partially supported | Show actual-vs-pred + residuals; explain leakage | Add `lstm_actual_vs_pred.png`; discuss label determinism |
+| R2/R3 | Undefined P(failure\|X) | Code: `Φ((30-μ)/σ)`, σ≥0.1, bands 0.9/0.7/0.4; no classifier | Unsupported as probability | Define as heuristic + rename | "Heuristic failure-risk score P(RUL<30d\|N(μ,σ²)), uncalibrated" |
+| R3 | Missing model configuration | LSTM 64/32-D0.2-Dense16-relu, adam(lr .001), mse, b32, ≤100ep ES-p10, seq 20×4, MinMax train-fit, 30,625 params; RF-200, seed 42 | Supported (now documented) | Add config table + split protocol | Insert architecture/hyperparameter table |
+| R3 | Digital Twin synchronization | One-way telemetry→mirror, append-only history, no feedback/control (`main.py:604-802`) | Partially supported | Scope claims to state-tracking | "State-tracking twin; no closed-loop sync" |
+| R3 | Insufficient literature refs | N/A (manuscript-side) | Future work | Add C-MAPSS/prognostics/UQ/SHAP benchmarks | Cite C-MAPSS as cross-domain benchmark only |
+| R3 | SHAP interpretation limits | GradientExplainer, zeros background, Σ-time; thickness dominates by construction | Partially supported | Disclose baseline + aggregation; drop interaction claims | "Local attribution under zero baseline; reflects synthetic coupling" |
+| All | Figure readability/math notation | Manuscript-side; LSTM equation garbled | Needs fix | Redraw figures; standardize notation/units | Replace LSTM gates with standard form; units mm/°C/km/days, σ population |
+| All | Conclusion vs future work | Real data, calibration, C-MAPSS appendix, closed-loop twin all absent | Future work | Move to Future Work explicitly | List: rig data, recalibration, conformal intervals, seeded training |

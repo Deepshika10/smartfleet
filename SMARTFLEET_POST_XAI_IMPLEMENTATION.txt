@@ -1,0 +1,1030 @@
+SMARTFLEET — DETAILED DOCUMENTATION OF DEVELOPMENT AFTER EXPLAINABLE AI (SHAP)
+===============================================================================
+
+Purpose:
+This document explains all SmartFleet development completed after the previous
+demo, where the project covered up to Explainable AI using SHAP. It is written
+for demo preparation and technical explanation. It is based on the actual
+repository implementation.
+
+Important status rule:
+- "IMPLEMENTED AND WORKING" means the code and endpoint exist and were tested.
+- "PARTIALLY IMPLEMENTED" means the module exists but has limitations.
+- "PLANNED / NOT YET IMPLEMENTED" means it is not currently implemented.
+
+Current verified demo dataset:
+- 4 vehicles: LIVE-FLEET-01, LIVE-FLEET-02, LIVE-FLEET-03, LIVE-FLEET-04
+- 4 Brake Pad components
+- 120 sensor readings (30 per vehicle)
+- 4 Digital Twin states
+- 7 RUL uncertainty records
+- 7 failure probability records
+- 6 health assessments
+- 28 maintenance recommendations
+- 3 cost forecasts
+- 11 vendor recommendations
+- 4 procurement requests
+- 28 notifications
+
+The counts above can change if the simulator or module runs are executed again.
+
+===============================================================================
+SECTION 1 — WHAT WAS ADDED AFTER OUR PREVIOUS DEMO
+===============================================================================
+
+Previous demo coverage:
+- Telemetry ingestion
+- Digital Twin
+- Random Forest RUL prediction
+- LSTM-based RUL prediction
+- Monte Carlo Dropout uncertainty estimation
+- Failure probability calculation
+- Explainable AI using SHAP
+
+New development completed after SHAP:
+- Health Assessment Agent
+- Maintenance Scheduling Agent
+- Backend data refresh and persisted prediction retrieval
+- Demo data reset and seed utilities
+- Vendor Optimization Agent
+- Predictive Maintenance Cost Forecasting
+- Procurement Agent
+- Notification Agent
+- Interactive single-vehicle Simulator backend
+- React frontend dashboard
+- Frontend phases for Fleet, Predictions, Maintenance, Costs, Vendors, Procurement, Notifications, and Simulator
+- Final QA, testing foundation, error normalization, code splitting, and stabilization
+
+Feature status table:
+
+| Feature | What it does | Implementation status |
+|---|---|---|
+| Health Assessment | Converts RUL, failure probability, uncertainty, and Digital Twin state into health status | IMPLEMENTED AND WORKING |
+| Maintenance Scheduling | Ranks components and recommends maintenance priority/window | IMPLEMENTED AND WORKING |
+| Data Refresh Improvements | Adds filtered telemetry and persisted prediction retrieval | IMPLEMENTED AND WORKING |
+| Demo Data Reset/Seed | Creates a clean 4-vehicle demo dataset | IMPLEMENTED AND WORKING |
+| Vendor Optimization | Ranks vendors using price, stock, delivery, rating, warranty | IMPLEMENTED AND WORKING |
+| Cost Forecasting | Estimates 30/60/90-day maintenance costs | IMPLEMENTED AND WORKING |
+| Procurement | Creates approval-based procurement requests | IMPLEMENTED AND WORKING |
+| Notifications | Generates and manages fleet alerts | IMPLEMENTED AND WORKING |
+| Interactive Simulator Backend | Generates one persisted telemetry reading per tick | IMPLEMENTED AND WORKING |
+| Frontend Dashboard | React UI for all modules | IMPLEMENTED AND WORKING |
+| LLM Integration | No LLM is used | NOT IMPLEMENTED |
+| Autonomous Agent Orchestration | Modules are deterministic services, not autonomous agents | PARTIALLY IMPLEMENTED / PLANNED |
+
+===============================================================================
+SECTION 2 — HEALTH ASSESSMENT MODULE
+===============================================================================
+
+2.1 Purpose
+RUL, uncertainty, and failure probability are numerical outputs. Operators need a
+clear health status and explanation. The Health Assessment module converts those
+outputs into a readable health classification.
+
+2.2 Inputs
+Actual inputs:
+- predicted_rul
+- failure_probability
+- uncertainty
+- lower_bound
+- upper_bound
+- Digital Twin health_score
+- Digital Twin status
+- latest sensor readings: thickness and temperature
+- SHAP explanation (explanatory only)
+- data gaps and conflicts from previous processing
+
+2.3 Assessment logic
+The module is deterministic and rule-based. It does not use an LLM or ML model.
+
+Health statuses:
+- CRITICAL
+- WARNING
+- GOOD
+- HEALTHY
+
+Key thresholds reused from existing modules:
+- failure_probability >= 0.90 -> CRITICAL
+- failure_probability >= 0.70 -> HIGH risk / WARNING health
+- failure_probability >= 0.40 -> MEDIUM risk / WARNING health
+- predicted_rul <= 7 days and failure_probability >= 0.70 -> CRITICAL
+- predicted_rul <= 15 days -> WARNING
+- predicted_rul <= 30 days with lower_bound < 15 -> WARNING
+- predicted_rul > 60 days and failure_probability < 0.40 and Digital Twin HEALTHY -> HEALTHY
+
+Conflict handling:
+- Low RUL with low failure probability -> minimum WARNING.
+- High failure probability with high RUL -> trust probability; minimum WARNING.
+- Digital Twin HEALTHY but failure risk CRITICAL -> CRITICAL.
+- High uncertainty -> confidence LOW and HEALTHY is prevented.
+- Missing sensor values are not converted to zero; they are recorded as data gaps.
+
+Sensor escalation:
+- thickness <= 3.5 mm escalates health by one level.
+- temperature > 100 C escalates health by one level.
+Thresholds are project-configured, not universal manufacturer specifications.
+
+Uncertainty handling:
+- If uncertainty > 0.5 * predicted_rul or interval width > predicted_rul, confidence becomes LOW.
+- High uncertainty prevents HEALTHY status.
+
+Health score:
+The Digital Twin already has a 0-100 health score, so the module does not create a
+competing score. It returns digital_twin_health_score and survival_score_30d,
+where survival_score_30d = 100 * (1 - failure_probability).
+
+2.4 Output
+- health_status
+- urgency
+- confidence
+- predicted_rul_days
+- uncertainty_days
+- rul_interval lower/upper
+- failure_probability
+- risk_level
+- digital_twin health score/status
+- SHAP availability, most influential feature, contributions
+- summary
+- data_gaps
+- conflicts
+- assessment_id
+- created_at
+
+2.5 Implementation
+Frontend action (POST /health-assessment/{vehicle_id}/{component_id})
+  -> FastAPI route health_assessment_endpoint
+  -> app/services/health_service.py: assess_vehicle_component()
+  -> reads Vehicle, Component, SensorReading, DigitalTwinState, RULUncertainty, FailureProbability
+  -> validates required values
+  -> checks timestamp consistency
+  -> optionally generates SHAP
+  -> app/ml/health/health_rules.py: classify_health()
+  -> app/services/health_narrator.py: build_summary()
+  -> stores HealthAssessment
+  -> returns structured response
+
+2.6 Database
+Table: health_assessments
+Important fields: id, vehicle_id, component_id, health_status, urgency, confidence,
+predicted_rul, uncertainty, lower_bound, upper_bound, failure_probability,
+risk_level, digital_twin_health_score, digital_twin_status,
+most_influential_feature, shap_explanation, summary, data_gaps, conflict_flags,
+created_at.
+
+Relationships:
+- vehicle_id -> vehicles.id
+- component_id -> components.id
+
+2.7 Demo explanation
+Say:
+"The Health Assessment Agent takes the RUL, failure probability, uncertainty,
+Digital Twin status, and sensor evidence and converts them into a clear health
+status such as GOOD or CRITICAL. It also provides confidence, conflicts, data
+gaps, and a recommended action. This makes the AI output understandable for
+operators."
+
+Possible questions:
+- Is it ML-based? No, it is deterministic rule-based.
+- Does it use SHAP? SHAP is explanatory only and does not change the status.
+- What happens if data is missing? Missing values are flagged, not treated as zero.
+
+2.8 Important clarification
+The Health Assessment module is a deterministic rule-based assessment, not an LLM
+agent and not an additional ML model.
+
+===============================================================================
+SECTION 3 — MAINTENANCE RECOMMENDATIONS
+===============================================================================
+
+3.1 Purpose
+Maintenance scheduling translates health and prediction results into prioritized
+maintenance recommendations.
+
+3.2 Inputs
+- latest health assessment per component
+- health_status
+- predicted_rul
+- failure_probability
+- uncertainty
+- digital_twin_health_score
+- digital_twin_status
+- data_gaps
+- conflict_flags
+
+3.3 Recommendation generation
+The Maintenance Scheduling Agent reads the latest health assessment for each
+component and applies deterministic rules.
+
+Priorities:
+- URGENT
+- HIGH
+- MEDIUM
+- LOW
+- MONITOR
+
+Maintenance windows:
+- IMMEDIATE
+- WITHIN_24_HOURS
+- WITHIN_7_DAYS
+- NEXT_SERVICE
+- NO_ACTION
+
+Rules reuse existing health thresholds:
+- failure_probability >= 0.90 -> URGENT
+- failure_probability >= 0.70 -> HIGH
+- predicted_rul <= 7 -> URGENT
+- predicted_rul <= 15 -> HIGH
+- predicted_rul <= 30 with lower_bound < 15 -> HIGH
+- health_status WARNING -> MEDIUM
+- health_status GOOD -> LOW
+- health_status HEALTHY with high confidence and no gaps -> MONITOR
+
+Uncertainty never reduces priority. Data gaps and conflicts prevent MONITOR.
+
+3.4 Recommendation output
+- vehicle_id
+- component_id
+- health_status
+- predicted_rul
+- failure_probability
+- uncertainty
+- digital_twin health score/status
+- priority
+- priority_rank
+- rank_position
+- recommended_action
+- maintenance_window
+- window_upper_days
+- reasoning
+- evidence
+- confidence
+- data_gaps
+- conflicts
+- flags
+- stale_assessment
+- status
+- created_at
+
+3.5 Backend implementation
+- POST /maintenance-schedule/run
+- GET /maintenance-schedule/latest
+- GET /maintenance-schedule/{vehicle_id}/{component_id}
+- PATCH /maintenance-schedule/{recommendation_id}/status
+
+Service: app/services/maintenance_service.py
+Rules: ml/maintenance/scheduling_rules.py
+Narrator: app/services/maintenance_narrator.py
+Model: app/models/maintenance_recommendation.py
+Schema: app/schemas/maintenance.py
+
+Status transitions:
+- PENDING -> APPROVED
+- PENDING -> COMPLETED
+- PENDING -> CANCELLED
+- APPROVED -> COMPLETED
+- APPROVED -> CANCELLED
+COMPLETED and CANCELLED are terminal.
+
+3.6 Frontend
+The Maintenance page displays:
+- KPI cards
+- filters
+- recommendations table
+- detail drawer
+- status action buttons
+- stale indicators
+
+3.7 Relationship to Health Assessment
+Maintenance reads persisted health assessments. It does not automatically call
+health assessment. The user must run health assessment first, then maintenance.
+
+3.8 Demo script
+Say:
+"The Maintenance Scheduling Agent ranks components by urgency. It combines RUL,
+failure probability, health status, uncertainty, and evidence. For example, a
+component with RUL 8 days and failure probability 1.0 becomes URGENT and needs
+immediate inspection."
+
+===============================================================================
+SECTION 4 — BACKEND API AND DATA SYNCHRONIZATION IMPROVEMENTS
+===============================================================================
+
+4.1 Telemetry retrieval
+Endpoint:
+GET /sensor-readings
+Optional parameters:
+- vehicle_id
+- component_id
+- limit (default 100, maximum 500)
+
+Behavior:
+- Without filters: returns latest 100 readings globally, newest first.
+- With filters: returns newest N readings for the selected vehicle/component,
+  then returns them in chronological order (oldest to newest) for charts.
+- Validates vehicle/component existence and association.
+
+This supports multi-vehicle telemetry history without changing the global endpoint.
+
+4.2 Persisted prediction retrieval
+New read-only endpoints:
+- GET /rul-uncertainty/{vehicle_id}/{component_id}?limit=
+- GET /failure-probability/{vehicle_id}/{component_id}?limit=
+- GET /health-assessments/{vehicle_id}/{component_id}?limit=
+
+These endpoints retrieve persisted results without rerunning ML inference.
+
+Difference:
+- POST endpoints generate and persist new predictions.
+- GET endpoints retrieve existing persisted records.
+
+This prevents unnecessary inference when refreshing the dashboard.
+
+4.3 Frontend data synchronization
+The frontend uses React Query with query keys such as:
+- ['vehicles']
+- ['components']
+- ['digitalTwin', vehicleId, componentId]
+- ['maintenance', 'latest']
+- ['costForecast', 'latest', scenario, horizon]
+- ['vendorOptimization', 'latest']
+- ['procurement', 'latest']
+- ['notifications', 'latest', params]
+
+Mutations invalidate their own query keys. Refresh buttons call refetch().
+
+4.4 Timestamp handling
+Backend timestamps are naive UTC. The frontend previously interpreted them as
+local time, causing incorrect freshness indicators. The fix adds parseUtcDate()
+in frontend/src/utils/formatters.ts. It appends "Z" to naive timestamps before
+parsing. This corrects last-updated and stale-data displays.
+
+4.5 Data flow example
+1. Simulator generates a sensor reading.
+2. POST /sensor-readings stores it.
+3. Frontend refreshes telemetry.
+4. User clicks Update Digital Twin.
+5. Digital Twin state is persisted.
+6. User clicks Run LSTM Prediction.
+7. LSTM runs and persists rul_uncertainty.
+8. Frontend fetches persisted prediction.
+9. User clicks Calculate Failure Probability.
+10. Failure probability is persisted.
+11. User clicks Run Health Assessment.
+12. Health assessment is persisted.
+13. User clicks Run Maintenance.
+14. Maintenance recommendations are persisted.
+15. Dashboard refreshes and displays latest records.
+
+Manual steps are required for expensive operations. No automatic ML inference
+occurs on page load or refresh.
+
+===============================================================================
+SECTION 5 — DEMO DATABASE RESET AND SEED DATA
+===============================================================================
+
+5.1 Why demo data was reset
+The database had accumulated many synthetic records from earlier tests, making
+the demo confusing. A clean 4-vehicle dataset was needed.
+
+5.2 Backup
+Before destructive operations, a PostgreSQL backup was created:
+backups/smartfleet_backup_20261129_165555.sql
+
+5.3 Reset script
+simulator/reset_demo_data.py supports:
+- --dry-run: shows affected tables and counts without changes.
+- --confirm: required for actual deletion.
+- --backup: creates pg_dump backup.
+- --no-backup: skips backup.
+- --expected-db: verifies target database name.
+
+It truncates only 15 whitelisted SmartFleet tables in one transaction with
+RESTART IDENTITY CASCADE. It does not touch unrelated tables.
+
+5.4 Seed data generation
+Command used:
+python simulator/fleet_simulator.py --config simulator/live_fleet_config.json --readings 30 --seed 42
+
+This creates:
+- 4 vehicles
+- 4 Brake Pad components
+- 30 readings per vehicle
+- Digital Twin states
+- LSTM predictions
+- Failure probabilities
+- Health assessments
+- Maintenance recommendations
+
+Profiles:
+- LIVE-FLEET-01: light, 9.5 mm, 15000 km
+- LIVE-FLEET-02: moderate, 8.0 mm, 30000 km
+- LIVE-FLEET-03: heavy, 6.5 mm, 52000 km
+- LIVE-FLEET-04: aggressive, 5.5 mm, 68000 km
+
+5.5 Verification
+simulator/verify_demo_data.py checks:
+- exactly 4 vehicles
+- exactly 4 Brake Pad components
+- no legacy vehicles
+- minimum 30 readings per vehicle
+- correct associations
+- Digital Twin, RUL, failure probability, health, and maintenance records exist
+
+Result: Verification PASSED.
+
+5.6 Safety
+Reset scripts should never be run against production databases. The target database
+must be verified, backup taken, and explicit confirmation provided.
+
+===============================================================================
+SECTION 6 — INTERACTIVE FLEET SIMULATOR: BACKEND (PHASE C1)
+===============================================================================
+
+6.1 Purpose
+The simulator generates synthetic brake-pad telemetry for demos. It allows the
+platform to be demonstrated without real vehicle sensors.
+
+6.2 Architecture
+The backend provides two endpoints:
+- GET /simulator/config
+- POST /simulator/tick
+
+The tick endpoint reuses VehicleState from simulator/fleet_simulator.py. It does
+not duplicate degradation physics.
+
+6.3 Configuration API
+GET /simulator/config returns:
+- vehicles: vehicle_id, profile, start_thickness_mm, start_mileage_km, component_type
+- profiles: light, moderate, heavy, aggressive
+- scenarios: normal, accelerated
+
+6.4 Tick API
+POST /simulator/tick accepts:
+- vehicle_id
+- component_id
+- profile
+- scenario
+- seed (optional)
+
+It validates inputs, retrieves the latest persisted reading, initializes or
+continues state, generates one reading, persists it, and returns metadata.
+
+Response includes:
+- reading_id
+- vehicle_id
+- component_id
+- temperature
+- thickness
+- braking_frequency
+- mileage
+- timestamp
+- reading_count
+- has_enough_for_lstm
+- profile
+- scenario
+
+6.5 Simulation logic
+VehicleState.next_reading():
+- braking_frequency = random integer within profile range
+- temperature = 60 + braking_frequency * 1.2 + temp_offset + random(-5, 5)
+- thickness = max(2.0, thickness - random wear)
+- mileage = mileage + random mileage increment
+
+Thickness never increases. Mileage never decreases.
+
+Normal scenario uses the profile as-is. Accelerated scenario doubles wear and
+adds 5 degrees to temperature offset.
+
+6.6 Validation and errors
+- Invalid profile -> 422
+- Invalid scenario -> 422
+- Missing vehicle -> 404
+- Missing component -> 404
+- Component not belonging to vehicle -> 422
+- Non-Brake-Pad component -> 422
+- Profile mismatch -> 422
+- Configuration error -> 500
+- Database failure -> 500 and rollback
+
+No ML inference or downstream processing occurs during a tick.
+
+===============================================================================
+SECTION 7 — INTERACTIVE SIMULATOR: FRONTEND (PHASE C2)
+===============================================================================
+
+7.1 UI controls
+The Simulator page supports:
+- Vehicle selection
+- Brake Pad component selection
+- Profile display
+- Scenario selection
+- Speed presets: 2s, 5s, 10s
+- Maximum tick count
+- Start
+- Pause
+- Resume
+- Stop
+- Reset
+
+7.2 Lifecycle
+States:
+- IDLE
+- RUNNING
+- PAUSED
+- STOPPED
+- ERROR
+
+Start generates the first reading immediately. Pause stops future ticks. Resume
+continues. Stop ends the session. Reset clears only browser session state and
+chart data; it does not delete database readings.
+
+7.3 Tick scheduling
+The frontend uses recursive setTimeout, not setInterval. The next tick is
+scheduled only after the previous request completes. An in-flight guard prevents
+overlapping requests. A session ID prevents stale callbacks after reset. Timers
+are cleared on pause, stop, reset, and unmount.
+
+7.4 Telemetry display
+The page displays:
+- temperature
+- thickness
+- braking frequency
+- mileage
+- timestamp
+- reading count
+- LSTM readiness
+- Digital Twin health score/status
+- recent telemetry table
+
+7.5 Digital Twin refresh
+The Digital Twin is updated only when the user clicks "Update Digital Twin".
+It is not updated automatically on every tick.
+
+7.6 Downstream links
+The page links to Predictions, Maintenance, Costs, Vendors, Procurement, and
+Notifications. These links navigate only; they do not trigger downstream
+operations.
+
+===============================================================================
+SECTION 8 — SIMULATOR VISUALIZATION (PHASE C3)
+===============================================================================
+
+8.1 Brake-pad degradation chart
+A custom SVG line chart plots thickness against recent readings. It auto-scales
+the Y axis and handles:
+- 0 readings
+- 1 reading
+- identical values
+- missing values
+
+The latest point is highlighted.
+
+8.2 Telemetry sparklines
+Three separate mini-charts show:
+- temperature
+- braking frequency
+- mileage
+
+Each chart has its own scale to avoid misleading combined scales.
+
+8.3 Event timeline
+Session events are tracked:
+- started
+- paused
+- resumed
+- stopped
+- reset
+- tick_success
+- tick_error
+
+The timeline is limited to 50 events and is session-only. Reset clears it.
+
+8.4 Visualization data flow
+Simulator tick -> backend persists reading -> React Query refresh -> sensor
+readings hook -> chart components -> SVG renders updated trend.
+
+8.5 UI states
+The page supports loading, empty, error, responsive layout, and light/dark
+themes.
+
+===============================================================================
+SECTION 9 — COMPLETE UPDATED SMARTFLEET ARCHITECTURE
+===============================================================================
+
+Text architecture diagram:
+
+[Simulator / Telemetry Input]
+        |
+        v
+[FastAPI REST API]
+        |
+        v
+[PostgreSQL Database]
+        |
+        +--> [Digital Twin]
+        +--> [LSTM RUL Prediction]
+        +--> [Monte Carlo Dropout Uncertainty]
+        +--> [Failure Probability]
+        +--> [SHAP Explainability]
+        +--> [Health Assessment]
+        +--> [Maintenance Scheduling]
+        +--> [Cost Forecasting]
+        +--> [Vendor Optimization]
+        +--> [Procurement]
+        +--> [Notifications]
+        |
+        v
+[React Dashboard]
+
+Manual user actions:
+- Update Digital Twin
+- Run LSTM prediction
+- Calculate failure probability
+- Generate SHAP
+- Run health assessment
+- Run maintenance
+- Run cost forecast
+- Run vendor optimization
+- Run procurement
+- Process notifications
+- Refresh persisted data
+
+Automatic actions:
+- None for ML, scheduling, cost, vendor, procurement, or notifications.
+- The simulator tick generates telemetry only.
+
+===============================================================================
+SECTION 10 — WHAT IS NOT IMPLEMENTED YET
+===============================================================================
+
+LLM integration:
+- No LLM API is installed or called.
+- No OpenAI, Groq, Ollama, Anthropic, or other LLM integration exists.
+
+Agentic AI:
+- No LangChain, LangGraph, tool-calling agent, or autonomous orchestration exists.
+- The modules named "Agent" are deterministic backend services.
+
+Module status:
+- Health Assessment Agent: deterministic rule-based service.
+- Maintenance Scheduling Agent: deterministic ranking service.
+- Vendor Optimization Agent: deterministic scoring service.
+- Procurement Agent: deterministic request generation and approval workflow.
+- Notification Agent: deterministic alert generation.
+
+Planned but not implemented:
+- LLM-based explanations
+- LangGraph agent orchestration
+- Fully autonomous maintenance planning
+- Real vendor APIs
+- Automated procurement
+- Email/SMS/push notifications
+- Real vehicle telemetry
+- Additional vehicle components
+- Production security and authentication
+
+===============================================================================
+SECTION 11 — TESTING AND VERIFICATION
+===============================================================================
+
+| Feature | Test Type | Test Performed | Result |
+|---|---|---|---|
+| Health assessment rules | Automated unit | ml/health/test_health_assessment.py | 25 passed |
+| Maintenance scheduling rules | Automated unit | ml/maintenance/test_scheduling.py | 51 passed |
+| Cost forecasting rules | Automated unit | ml/cost/test_cost_forecast.py | 34 passed |
+| Vendor scoring | Automated unit | ml/vendor/test_vendor_scoring.py | 38 passed |
+| Procurement rules | Automated unit | ml/procurement/test_procurement.py | 32 passed |
+| Notification rules | Automated unit | ml/notifications/test_notification_rules.py | 40 passed |
+| Simulator API | Manual endpoint | GET /simulator/config, POST /simulator/tick | Passed |
+| Timestamp parsing | Manual/automated frontend | parseUtcDate tests | Passed |
+| Frontend type check | Automated | npx tsc -b | Passed |
+| Frontend build | Automated | npm run build | Passed |
+| Frontend smoke tests | Automated | npm test | 2 files, 6 tests passed |
+| Simulator lifecycle | Manual | Start/Pause/Resume/Stop/Reset | Passed |
+| Degradation chart | Manual | Tick and visual check | Passed |
+| Telemetry sparklines | Manual | Tick and visual check | Passed |
+| Event timeline | Manual | Session events | Passed |
+| Refresh behavior | Manual | New reading -> refresh | Passed |
+| Cross-module consistency | Manual | Existing endpoints | Passed |
+| Backend untouched by frontend phases | Git status | Verified | Passed |
+
+No backend automated test suite exists. Backend verification was performed through
+direct endpoint calls.
+
+===============================================================================
+SECTION 12 — DEMO SCRIPT FOR NEW FEATURES
+===============================================================================
+
+Use this 5-8 minute script after the previous SHAP demo.
+
+Step 1 — Health Assessment
+Do: Open Health Assessment result or maintenance page.
+Say: "The Health Assessment Agent converts RUL, failure probability, uncertainty,
+and Digital Twin status into a clear health status."
+Technical: deterministic rules, no LLM, missing values flagged.
+
+Step 2 — Maintenance
+Do: Open Maintenance page and run schedule if needed.
+Say: "Maintenance recommendations are ranked by urgency using health, RUL,
+failure probability, and evidence."
+Technical: priorities URGENT/HIGH/MEDIUM/LOW/MONITOR and validated status transitions.
+
+Step 3 — Refresh and persisted data
+Do: Ingest or generate a reading, then click Refresh.
+Say: "Refresh retrieves persisted data only. It does not rerun ML."
+Technical: React Query refetch, UTC timestamp parsing, no automatic inference.
+
+Step 4 — Simulator configuration
+Do: Open Simulator, select LIVE-FLEET-01 and its Brake Pad.
+Say: "The simulator uses the existing 4-vehicle configuration and Brake Pad profile."
+Technical: config loaded from backend, vehicle/component validated.
+
+Step 5 — Start simulation
+Do: Set scenario to normal, speed 5s, max ticks 10. Click Start.
+Say: "Each tick generates and persists one real telemetry reading."
+Technical: POST /simulator/tick reuses VehicleState.next_reading().
+
+Step 6 — Generated telemetry
+Do: Watch thickness, temperature, mileage, and braking frequency update.
+Say: "Thickness decreases, mileage increases, and temperature varies by profile."
+Technical: one SensorReading row per tick.
+
+Step 7 — Pause and resume
+Do: Click Pause, then Resume.
+Say: "The scheduler stops and restarts safely without overlapping requests."
+Technical: recursive setTimeout, in-flight guard, session ID.
+
+Step 8 — Degradation chart
+Do: Point to the thickness chart.
+Say: "This chart shows actual persisted brake-pad thickness over recent readings."
+Technical: SVG polyline, auto-scaled, empty states for insufficient data.
+
+Step 9 — Telemetry sparklines
+Do: Point to temperature, braking frequency, and mileage charts.
+Say: "Each metric has its own scale to avoid misleading comparisons."
+Technical: separate SVG sparklines with min/max scaling.
+
+Step 10 — Event timeline
+Do: Point to the timeline.
+Say: "Events record start, pause, resume, stop, reset, tick success, and errors."
+Technical: session-only events, limited to 50, cleared on reset.
+
+Step 11 — Stop
+Do: Click Stop.
+Say: "The session stops, but persisted telemetry remains."
+
+Step 12 — Refresh Digital Twin
+Do: Click Update Digital Twin.
+Say: "The Digital Twin summarizes the latest sensor reading into health score and status."
+Technical: POST /digital-twin/update reads latest reading and appends twin state.
+
+Step 13 — Downstream modules
+Do: Use links to Predictions, Maintenance, Costs, etc.
+Say: "Downstream modules are explicit user actions. The simulator does not auto-run them."
+Technical: no automatic ML, scheduling, cost, vendor, procurement, or notification calls.
+
+Step 14 — Conclusion
+Say: "The simulator demonstrates how telemetry flows through the Digital Twin and
+predictive maintenance pipeline while keeping expensive operations explicit and
+traceable."
+
+Shorter 3-minute backup demo:
+1. Show Overview.
+2. Open Simulator.
+3. Start for 3 ticks.
+4. Show telemetry, chart, sparklines, timeline.
+5. Pause and reset.
+6. Update Digital Twin.
+7. Open Predictions and show the LSTM result if already generated.
+
+===============================================================================
+SECTION 13 — VIVA QUESTIONS
+===============================================================================
+
+Q1: What was added after SHAP?
+A: Health assessment, maintenance scheduling, refresh improvements, demo data
+reset/seed, vendor optimization, cost forecasting, procurement, notifications,
+and the interactive simulator.
+
+Q2: Is the Health Assessment an ML model?
+A: No. It is a deterministic rule-based module using RUL, failure probability,
+uncertainty, Digital Twin status, and sensor evidence.
+
+Q3: Does SHAP change the prediction?
+A: No. SHAP only explains feature contributions.
+
+Q4: How does maintenance scheduling work?
+A: It reads health assessments and ranks components by urgency using deterministic
+rules and evidence.
+
+Q5: Is scheduling AI-driven?
+A: It is rule-based and deterministic, not an LLM.
+
+Q6: How does the simulator work?
+A: Each tick calls a backend endpoint that reuses VehicleState.next_reading() to
+generate one telemetry reading and persists it.
+
+Q7: Why use recursive setTimeout instead of setInterval?
+A: It prevents overlapping requests if a tick takes longer than the interval.
+
+Q8: How are overlapping ticks prevented?
+A: An in-flight flag blocks another tick until the current request completes.
+
+Q9: What happens on Reset?
+A: It clears browser session state, charts, and event timeline, but does not delete
+database readings.
+
+Q10: Does Reset delete telemetry?
+A: No. Persisted telemetry remains append-only.
+
+Q11: How is thickness continuity maintained?
+A: The backend derives the current state from the latest persisted reading and
+applies wear using max(2.0, thickness - wear).
+
+Q12: Can thickness increase?
+A: No, not from simulation. It only decreases or stays at the 2.0 mm floor.
+
+Q13: What is the degradation chart?
+A: An SVG line chart showing persisted brake-pad thickness over recent readings.
+
+Q14: Why separate sparklines?
+A: Temperature, braking frequency, and mileage have different scales, so separate
+charts avoid misleading comparisons.
+
+Q15: What is the event timeline?
+A: A session-only list of simulation events such as start, pause, resume, stop,
+reset, tick success, and tick error.
+
+Q16: Does the simulator run ML automatically?
+A: No. Downstream modules are explicit user actions.
+
+Q17: Does the simulator update the Digital Twin automatically?
+A: No. The user clicks Update Digital Twin.
+
+Q18: How does Refresh work?
+A: It calls React Query refetch() to retrieve persisted data without triggering
+computations.
+
+Q19: Why parse timestamps as UTC?
+A: Backend stores naive UTC timestamps. Parsing them as UTC prevents local
+timezone errors in freshness indicators.
+
+Q20: What is the difference between Run and Refresh?
+A: Run generates or computes new data. Refresh retrieves existing persisted data.
+
+Q21: How are missing values handled?
+A: They are not converted to zero. They are flagged as data gaps or missing.
+
+Q22: How is high uncertainty handled?
+A: Confidence becomes LOW and HEALTHY status is prevented.
+
+Q23: What does survival_score_30d mean?
+A: It is 100 * (1 - failure_probability), representing estimated probability of
+surviving beyond the 30-day horizon.
+
+Q24: What is the current implementation status of agents?
+A: They are deterministic rule-based backend modules, not LLM-powered autonomous
+agents.
+
+Q25: Is an LLM used anywhere?
+A: No. No LLM or LangGraph is installed or used.
+
+Q26: What is the vendor data?
+A: Synthetic vendor data in ml/vendor/vendors.json.
+
+Q27: Are cost values real?
+A: No. They are prototype placeholders and must be replaced with verified quotes.
+
+Q28: How does procurement work?
+A: It creates approval-based procurement requests from maintenance and vendor
+recommendations, with audit events.
+
+Q29: What notifications are generated?
+A: Health, maintenance, vendor, procurement, cost, and data alerts with severity
+levels.
+
+Q30: What is the main limitation?
+A: The system uses synthetic data and has no real vehicle integration, authentication,
+or production deployment.
+
+===============================================================================
+SECTION 13 — LIMITATIONS AND FUTURE SCOPE
+===============================================================================
+
+Current limitations:
+- Telemetry is synthetic.
+- Only brake pads are fully simulated.
+- Vendor prices are placeholders.
+- Cost forecasts are estimates, not guaranteed costs.
+- No user authentication or authorization.
+- No real-time push notifications.
+- No external vendor or procurement integrations.
+- ML models are not validated on real-world fleet data.
+- Some modules are deterministic rule-based rather than autonomous AI agents.
+- The simulator must be run as an external process; the dashboard cannot start/stop the OS process.
+- Some historical run details are not fully retrievable after page refresh.
+
+Future scope:
+- Real vehicle sensor/OBD integration.
+- Larger real-world datasets.
+- Model validation and retraining.
+- Additional components: tires, battery, engine, brakes.
+- Real vendor APIs and live inventory.
+- Automated procurement with human approval.
+- Email/SMS/push notifications.
+- Deployment and scalability.
+- Authentication and role-based access.
+- Fully implemented agentic workflows with safe tool use.
+- Real-time fleet monitoring.
+
+===============================================================================
+SECTION 14 — TROUBLESHOOTING AND DEMO PREPARATION
+===============================================================================
+
+How to start the backend:
+```bash
+source venv/bin/activate
+uvicorn backend.app.main:app --reload
+```
+
+How to start the frontend:
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Database requirements:
+- PostgreSQL must be running.
+- `.env` must contain:
+  `DATABASE_URL=postgresql://smartfleet_user:smartfleet123@localhost:5432/smartfleet`
+- Tables can be created with:
+  `python backend/create_tables.py`
+
+Simulator configuration:
+- 4 demo vehicles are defined in `simulator/live_fleet_config.json`.
+- One-shot seed:
+  `python simulator/fleet_simulator.py --config simulator/live_fleet_config.json --readings 30 --seed 42`
+- Continuous simulator:
+  `python simulator/continuous_fleet_simulator.py --only LIVE-FLEET-01 --max-cycles 20 --interval 0.5`
+- Reset demo data:
+  `python simulator/reset_demo_data.py --dry-run`
+  `python simulator/reset_demo_data.py --confirm --backup`
+- Verify demo data:
+  `python simulator/verify_demo_data.py`
+
+How to verify backend availability:
+- Open `http://127.0.0.1:8000/`
+- Open Swagger UI at `http://127.0.0.1:8000/docs`
+
+Common startup errors:
+- Database connection refused: start PostgreSQL.
+- Missing tables: run `python backend/create_tables.py`.
+- Missing Python packages: activate `venv` and install dependencies.
+- Frontend cannot reach backend: ensure backend is running on port 8000 and Vite proxy is active.
+- ML model loading errors: verify `ml/models/lstm_rul_model.keras` and `ml/models/lstm_scaler.pkl` exist.
+- Simulator data not updating: ensure only one simulator instance is running and the selected vehicle/component IDs are correct.
+- Prediction API fails: ensure at least 20 sensor readings exist for the selected vehicle/component.
+
+Pre-demo checklist:
+1. Start PostgreSQL.
+2. Start backend.
+3. Verify `http://127.0.0.1:8000/`.
+4. Start frontend.
+5. Open dashboard.
+6. Verify vehicles and components load.
+7. Ensure LIVE-FLEET-01 has at least 20 readings.
+8. Run Digital Twin update if needed.
+9. Run Predictions if needed.
+10. Run Maintenance if needed.
+11. Check light and dark themes.
+12. Check mobile/responsive layout.
+13. Keep terminal windows visible but not distracting.
+14. Have the backup file available.
+
+DEMO-DAY CHECKLIST:
+- Backend running.
+- Frontend running.
+- Database running.
+- Demo vehicles present.
+- At least one vehicle has >= 20 readings.
+- Predictions page works.
+- Maintenance page works.
+- Costs, vendors, procurement, and notifications pages load.
+- Simulator page works.
+- No console errors.
+- Dark/light theme works.
+
+=========================================================
+FINAL NOTE
+=========================================================
+
+SmartFleet demonstrates a complete predictive maintenance workflow:
+telemetry -> Digital Twin -> RUL prediction -> uncertainty -> failure probability ->
+SHAP -> health assessment -> maintenance scheduling -> cost/vendor/procurement/
+notifications -> dashboard.
+
+The current implementation is a strong prototype with real ML models, deterministic
+decision modules, persisted data, and a modern dashboard. Some advanced features,
+such as fully autonomous agents, real vendor integration, and production security,
+are future scope.

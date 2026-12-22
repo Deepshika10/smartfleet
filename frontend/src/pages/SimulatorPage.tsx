@@ -13,10 +13,20 @@ import { Button } from '../components/ui/Button';
 import { EmptyState } from '../components/ui/EmptyState';
 import { Loading } from '../components/ui/Loading';
 import { PageHeader } from '../components/ui/PageHeader';
-import { DegradationChart } from '../components/simulator/DegradationChart';
 import { EventTimeline } from '../components/simulator/EventTimeline';
 import { TelemetrySparklines } from '../components/simulator/TelemetrySparklines';
-import { formatDate, formatNumber, parseUtcDate } from '../utils/formatters';
+import { TelemetryChart } from '../components/simulator/TelemetryChart';
+import {
+  ComponentReadingsTable,
+  ComponentTelemetry,
+} from '../components/simulator/ComponentTelemetry';
+import { parseUtcDate } from '../utils/formatters';
+import { getComponentMeta } from '../utils/componentMeta';
+import {
+  matchingLastTick,
+  pickDefaultComponent,
+  resolveSelectedComponent,
+} from '../utils/componentSelection';
 
 const SPEEDS = [
   { label: 'Slow (10s)', value: 10000 },
@@ -52,25 +62,53 @@ export default function SimulatorPage() {
   const profile = selectedConfig?.profile ?? '';
 
   const componentList = (components.data ?? []).filter(
-    (c) => c.vehicle_id === selectedVehicleId && c.component_type === 'Brake Pad'
+    (c) => c.vehicle_id === selectedVehicleId
   );
+  const selectedComponent = resolveSelectedComponent(
+    selectedVehicleId,
+    selectedComponentId,
+    componentList,
+  );
+  const activeVehicleId = selectedComponent ? selectedVehicleId : null;
+  const activeComponentId = selectedComponent ? selectedComponent.id : null;
+  const selectedComponentType = selectedComponent?.component_type ?? null;
+  const meta = getComponentMeta(selectedComponentType);
 
   useEffect(() => {
-    if (selectedComponentId === null && componentList.length > 0) {
-      setSelectedComponentId(componentList[0].id);
+    if (componentList.length === 0) {
+      if (selectedComponentId !== null) setSelectedComponentId(null);
+      return;
     }
-    if (selectedComponentId !== null && !componentList.some((c) => c.id === selectedComponentId)) {
-      setSelectedComponentId(componentList[0]?.id ?? null);
+    if (!componentList.some((c) => c.id === selectedComponentId)) {
+      setSelectedComponentId(pickDefaultComponent(componentList)?.id ?? null);
     }
   }, [componentList, selectedComponentId]);
 
-  const telemetry = useSensorReadings(selectedVehicleId, selectedComponentId, 50);
-  const twin = useDigitalTwin(selectedVehicleId, selectedComponentId);
+  const handleSelectVehicle = (value: string) => {
+    const nextVehicleId = value ? Number(value) : null;
+    setSelectedVehicleId(nextVehicleId);
+    // Clear immediately so no hook ever sees the previous vehicle's component.
+    setSelectedComponentId(null);
+  };
+
+  const sparklineMetrics = meta.sparklineKeys.map((key, i) => {
+    const field = meta.displayFields.find((f) => f.key === key);
+    const palette = ['stroke-amber-500', 'stroke-blue-500', 'stroke-emerald-500'];
+    return {
+      key,
+      label: field?.label ?? key,
+      unit: field?.unit ?? '',
+      color: palette[i % palette.length],
+    };
+  });
+
+  const telemetry = useSensorReadings(activeVehicleId, activeComponentId, 50);
+  const twin = useDigitalTwin(activeVehicleId, activeComponentId);
   const refreshTwin = useRefreshDigitalTwin();
 
   const sim = useSimulator({
-    vehicleId: selectedVehicleId,
-    componentId: selectedComponentId,
+    vehicleId: activeVehicleId,
+    componentId: activeComponentId,
     profile,
     scenario,
     intervalMs: speed,
@@ -78,21 +116,15 @@ export default function SimulatorPage() {
     seed: 42,
   });
 
-  const readings = telemetry.data ?? [];
-  const latestReading = readings.length > 0 ? readings[readings.length - 1] : null;
-  const displayReading = sim.lastTick
-    ? {
-        temperature: sim.lastTick.temperature,
-        thickness: sim.lastTick.thickness,
-        braking_frequency: sim.lastTick.braking_frequency,
-        mileage: sim.lastTick.mileage,
-        timestamp: sim.lastTick.timestamp,
-      }
-    : latestReading;
+  const currentLastTick = matchingLastTick(
+    sim.lastTick,
+    activeVehicleId,
+    activeComponentId,
+  );
 
   const handleRefreshTwin = () => {
-    if (selectedVehicleId === null || selectedComponentId === null) return;
-    refreshTwin.mutate({ vehicleId: selectedVehicleId, componentId: selectedComponentId });
+    if (activeVehicleId === null || activeComponentId === null) return;
+    refreshTwin.mutate({ vehicleId: activeVehicleId, componentId: activeComponentId });
   };
 
   const handleReset = () => {
@@ -132,7 +164,7 @@ export default function SimulatorPage() {
 
   return (
     <div>
-      <PageHeader title="Simulator" description="Generate brake-pad telemetry for one selected demo vehicle at a time." />
+      <PageHeader title="Simulator" description="Generate telemetry for one selected demo vehicle and component at a time." />
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         <div className="lg:col-span-4 space-y-6">
@@ -142,7 +174,7 @@ export default function SimulatorPage() {
                 <label className="text-xs font-medium text-slate-500 dark:text-slate-400">Vehicle</label>
                 <select
                   value={selectedVehicleId ?? ''}
-                  onChange={(e) => setSelectedVehicleId(e.target.value ? Number(e.target.value) : null)}
+                  onChange={(e) => handleSelectVehicle(e.target.value)}
                   disabled={sim.isBusy}
                   className="mt-1 h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm dark:border-slate-700 dark:bg-slate-900"
                 >
@@ -162,9 +194,9 @@ export default function SimulatorPage() {
                   disabled={sim.isBusy || componentList.length === 0}
                   className="mt-1 h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm dark:border-slate-700 dark:bg-slate-900"
                 >
-                  {componentList.length === 0 && <option value="">No Brake Pad component</option>}
+                  {componentList.length === 0 && <option value="">No component available</option>}
                   {componentList.map((c) => (
-                    <option key={c.id} value={c.id}>{c.component_serial_number ?? `#${c.id}`}</option>
+                    <option key={c.id} value={c.id}>{c.component_serial_number ?? `#${c.id}`} · {c.component_type}</option>
                   ))}
                 </select>
               </div>
@@ -216,7 +248,7 @@ export default function SimulatorPage() {
 
           <Card title="Controls">
             <div className="flex flex-wrap gap-2">
-              <Button onClick={sim.start} disabled={sim.isBusy || !selectedVehicleId || !selectedComponentId}>Start</Button>
+              <Button onClick={sim.start} disabled={sim.isBusy || !activeVehicleId || !activeComponentId}>Start</Button>
               <Button variant="secondary" onClick={sim.pause} disabled={sim.state !== 'RUNNING'}>Pause</Button>
               <Button variant="secondary" onClick={sim.resume} disabled={sim.state !== 'PAUSED'}>Resume</Button>
               <Button variant="secondary" onClick={sim.stop} disabled={sim.state !== 'RUNNING' && sim.state !== 'PAUSED'}>Stop</Button>
@@ -242,7 +274,7 @@ export default function SimulatorPage() {
               </div>
               <div>
                 <p className="text-xs text-slate-500 dark:text-slate-400">Last tick</p>
-                <p className="mt-1 font-medium">{sim.lastTick ? parseUtcDate(sim.lastTick.timestamp)?.toLocaleTimeString() ?? '—' : '—'}</p>
+                <p className="mt-1 font-medium">{currentLastTick ? parseUtcDate(currentLastTick.timestamp)?.toLocaleTimeString() ?? '—' : '—'}</p>
               </div>
               <div>
                 <p className="text-xs text-slate-500 dark:text-slate-400">Profile / scenario</p>
@@ -254,99 +286,56 @@ export default function SimulatorPage() {
             </p>
           </Card>
 
-          <Card title="Live telemetry" description="Latest persisted sensor snapshot for the selected component.">
-            {telemetry.isLoading ? (
-              <Loading label="Loading telemetry…" />
-            ) : telemetry.isError ? (
-              <EmptyState title="Failed to load telemetry" description="Could not retrieve sensor readings." />
-            ) : !displayReading ? (
-              <EmptyState title="No telemetry yet" description="Start the simulator or run the batch simulator to generate readings." />
-            ) : (
-              <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-                <div>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">Temperature</p>
-                  <p className="mt-1 text-lg font-semibold">{formatNumber(displayReading.temperature)} °C</p>
-                </div>
-                <div>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">Thickness</p>
-                  <p className="mt-1 text-lg font-semibold">{formatNumber(displayReading.thickness)} mm</p>
-                </div>
-                <div>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">Braking frequency</p>
-                  <p className="mt-1 text-lg font-semibold">{formatNumber(displayReading.braking_frequency, 0)}</p>
-                </div>
-                <div>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">Mileage</p>
-                  <p className="mt-1 text-lg font-semibold">{formatNumber(displayReading.mileage, 0)} km</p>
-                </div>
-                <div className="sm:col-span-2">
-                  <p className="text-xs text-slate-500 dark:text-slate-400">Reading timestamp</p>
-                  <p className="mt-1 text-sm font-medium">{formatDate(displayReading.timestamp)}</p>
-                </div>
-                <div className="sm:col-span-2">
-                  <p className="text-xs text-slate-500 dark:text-slate-400">Data status</p>
-                  <p className="mt-1 text-sm font-medium">
-                    {telemetry.data?.length ?? 0} recent readings · {twin.data && !('error' in twin.data) ? (twin.data as { status: string }).status : 'No twin'} · {telemetry.data && (telemetry.data.length >= 20) ? 'LSTM ready' : 'Need 20 readings'}
-                  </p>
-                </div>
-              </div>
-            )}
+          <ComponentTelemetry
+            readings={telemetry.data}
+            lastTick={currentLastTick}
+            componentType={selectedComponentType}
+            isLoading={telemetry.isLoading}
+            isError={telemetry.isError}
+          />
+          <Card title="Digital Twin status" description="Latest twin status for the selected component.">
+            <div className="mt-1 text-sm font-medium">
+              {telemetry.data?.length ?? 0} recent readings · {twin.data && !('error' in twin.data) ? (twin.data as { status: string }).status : 'No twin'}
+            </div>
             <div className="mt-4 flex flex-wrap gap-2">
-              <Button variant="secondary" size="sm" onClick={handleRefreshTwin} disabled={refreshTwin.isPending || !selectedVehicleId || !selectedComponentId}>
-                {refreshTwin.isPending ? 'Updating…' : 'Update Digital Twin'}
-              </Button>
+              {selectedComponentType === 'Brake Pad' ? (
+                <Button variant="secondary" size="sm" onClick={handleRefreshTwin} disabled={refreshTwin.isPending || !activeVehicleId || !activeComponentId}>
+                  {refreshTwin.isPending ? 'Updating…' : 'Update Digital Twin'}
+                </Button>
+              ) : (
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Digital Twin updates are currently available for Brake Pad components only.
+                  {selectedComponentType ? ` Selected: ${selectedComponentType}.` : ''}
+                </p>
+              )}
               <Button variant="secondary" size="sm" onClick={() => telemetry.refetch()}>Refresh telemetry</Button>
             </div>
             {refreshTwin.isError && <p className="mt-2 text-sm text-red-600 dark:text-red-400">{refreshTwin.error instanceof Error ? refreshTwin.error.message : 'Twin update failed'}</p>}
             {refreshTwin.isSuccess && <p className="mt-2 text-sm text-emerald-600 dark:text-emerald-400">Digital Twin updated.</p>}
           </Card>
 
-          <Card title="Thickness degradation" description="Brake-pad thickness trend from persisted telemetry.">
-            <DegradationChart readings={telemetry.data ?? []} />
+          <Card title={meta.trendLabel} description={`${meta.trendLabel} from persisted telemetry.`}>
+            <TelemetryChart
+              readings={telemetry.data ?? []}
+              valueKey={meta.trendKey}
+              label={meta.trendLabel}
+              unit={meta.trendUnit}
+            />
           </Card>
 
           <Card title="Telemetry trends" description="Separate scales for each metric.">
-            <TelemetrySparklines readings={telemetry.data ?? []} />
+            <TelemetrySparklines readings={telemetry.data ?? []} metrics={sparklineMetrics} />
           </Card>
 
           <Card title="Simulation events" description="Session events for the current simulation.">
             <EventTimeline events={sim.sessionEvents} />
           </Card>
 
-          <Card title="Recent telemetry" description="Latest persisted readings for the selected vehicle/component.">
-            {(telemetry.data?.length ?? 0) === 0 ? (
-              <EmptyState title="No telemetry" description="No sensor readings are available for this component yet." />
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead className="text-left text-xs uppercase tracking-wide text-slate-500 dark:text-slate-400">
-                    <tr>
-                      <th className="pb-2">Timestamp</th>
-                      <th className="pb-2">Temp (°C)</th>
-                      <th className="pb-2">Thickness (mm)</th>
-                      <th className="pb-2">Braking</th>
-                      <th className="pb-2">Mileage</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-                    {[...(telemetry.data ?? [])].reverse().map((r) => (
-                      <tr key={r.id}>
-                        <td className="py-2">{formatDate(r.timestamp)}</td>
-                        <td className="py-2">{formatNumber(r.temperature)}</td>
-                        <td className="py-2">{formatNumber(r.thickness)}</td>
-                        <td className="py-2">{r.braking_frequency}</td>
-                        <td className="py-2">{formatNumber(r.mileage, 0)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </Card>
+          <ComponentReadingsTable readings={telemetry.data} componentType={selectedComponentType} />
 
           <Card title="Downstream actions" description="Explicitly run existing SmartFleet modules. No automatic execution occurs.">
             <div className="flex flex-wrap gap-2">
-              <a className="rounded-lg border border-slate-200 px-3 py-2 text-sm hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800" href={`/predictions?vehicle=${selectedVehicleId ?? ''}&component=${selectedComponentId ?? ''}`}>Predictions</a>
+              <a className="rounded-lg border border-slate-200 px-3 py-2 text-sm hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800" href={`/predictions?vehicle=${activeVehicleId ?? ''}&component=${activeComponentId ?? ''}`}>Predictions</a>
               <a className="rounded-lg border border-slate-200 px-3 py-2 text-sm hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800" href="/maintenance">Maintenance</a>
               <a className="rounded-lg border border-slate-200 px-3 py-2 text-sm hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800" href="/costs">Costs</a>
               <a className="rounded-lg border border-slate-200 px-3 py-2 text-sm hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800" href="/vendors">Vendors</a>

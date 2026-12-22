@@ -1,14 +1,24 @@
 import { useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
 
 import { useComponents } from '../hooks/useComponents';
-import { useDigitalTwin, useRefreshDigitalTwin } from '../hooks/useDigitalTwin';
+import {
+  useDigitalTwin,
+  useDigitalTwinHistory,
+  useDigitalTwinOverview,
+  useRefreshDigitalTwin,
+} from '../hooks/useDigitalTwin';
 import { useMaintenanceLatest } from '../hooks/useMaintenance';
 import { useVehicles } from '../hooks/useVehicles';
+import { fetchSimulatorConfig } from '../api/simulator';
+import { ComponentHealthCard } from '../components/domain/ComponentHealthCard';
+import { ComponentHistoryTrend } from '../components/domain/ComponentHistoryTrend';
 import { ComponentList } from '../components/domain/ComponentList';
 import { DigitalTwinCard } from '../components/domain/DigitalTwinCard';
 import { MaintenanceSummaryCard } from '../components/domain/MaintenanceSummaryCard';
 import { VehicleList } from '../components/domain/VehicleList';
+import { HealthAssessmentPanel } from '../components/health/HealthAssessmentPanel';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { EmptyState } from '../components/ui/EmptyState';
@@ -20,6 +30,15 @@ export default function FleetPage() {
   const vehicles = useVehicles();
   const components = useComponents();
   const maintenance = useMaintenanceLatest();
+  const configQuery = useQuery({ queryKey: ['simulator', 'config'], queryFn: fetchSimulatorConfig, staleTime: 60_000 });
+
+  const profileByVehicleId = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const v of configQuery.data?.vehicles ?? []) {
+      map[v.vehicle_id] = v.profile;
+    }
+    return map;
+  }, [configQuery.data]);
 
   const selectedVehicleId = Number(searchParams.get('vehicle')) || null;
   const selectedComponentId = Number(searchParams.get('component')) || null;
@@ -38,7 +57,13 @@ export default function FleetPage() {
       ? selectedComponentId
       : componentList[0]?.id ?? null;
 
+  const effectiveComponent =
+    componentList.find((c) => c.id === effectiveComponentId) ?? null;
+  const effectiveComponentType = effectiveComponent?.component_type ?? null;
+
+  const overview = useDigitalTwinOverview(effectiveVehicleId);
   const twin = useDigitalTwin(effectiveVehicleId, effectiveComponentId);
+  const history = useDigitalTwinHistory(effectiveVehicleId, effectiveComponentId);
   const refreshTwin = useRefreshDigitalTwin();
 
   const recommendation = useMemo(() => {
@@ -91,12 +116,12 @@ export default function FleetPage() {
 
   return (
     <div>
-      <PageHeader title="Fleet" description="Select a vehicle and component to inspect its Digital Twin and maintenance status." />
+      <PageHeader title="Fleet" description="Monitor all four component types per vehicle and inspect their Digital Twins." />
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         <div className="lg:col-span-3">
           <Card title="Vehicles">
-            <VehicleList vehicles={vehicleList} selectedId={effectiveVehicleId} onSelect={handleSelectVehicle} />
+            <VehicleList vehicles={vehicleList} selectedId={effectiveVehicleId} onSelect={handleSelectVehicle} profileByVehicleId={profileByVehicleId} />
           </Card>
         </div>
 
@@ -112,15 +137,53 @@ export default function FleetPage() {
           </Card>
         </div>
 
-        <div className="lg:col-span-6 space-y-6">
+        <div className="space-y-6 lg:col-span-6">
+          <section aria-label="Fleet health overview" className="space-y-3">
+            <div className="flex items-end justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-semibold text-slate-700 dark:text-slate-200">Fleet health overview</h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Latest Digital Twin state for every component on this vehicle.
+                </p>
+              </div>
+            </div>
+            {effectiveVehicleId === null ? (
+              <EmptyState title="No vehicle selected" description="Select a vehicle to view component health." />
+            ) : overview.isLoading ? (
+              <Loading label="Loading component health…" />
+            ) : overview.isError ? (
+              <EmptyState title="Failed to load overview" description="Could not retrieve the vehicle health overview." />
+            ) : !overview.data || overview.data.components.length === 0 ? (
+              <EmptyState title="No components" description="This vehicle has no registered components." />
+            ) : (
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                {overview.data.components.map((entry) => (
+                  <ComponentHealthCard
+                    key={entry.component_id}
+                    entry={entry}
+                    selected={entry.component_id === effectiveComponentId}
+                    onSelect={handleSelectComponent}
+                  />
+                ))}
+              </div>
+            )}
+          </section>
+
           {effectiveVehicleId === null || effectiveComponentId === null ? (
             <EmptyState title="Select a component" description="Choose a vehicle and component to view details." />
           ) : (
             <>
-              <div className="flex items-center justify-between">
-                <h2 className="text-sm font-semibold text-slate-700 dark:text-slate-200">
-                  Component #{effectiveComponentId}
-                </h2>
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-sm font-semibold text-slate-700 dark:text-slate-200">
+                    {effectiveComponentType ?? 'Component'} #{effectiveComponentId}
+                  </h2>
+                  {effectiveComponent?.component_serial_number && (
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      {effectiveComponent.component_serial_number}
+                    </p>
+                  )}
+                </div>
                 <Button
                   variant="secondary"
                   size="sm"
@@ -145,6 +208,19 @@ export default function FleetPage() {
                 onRetry={() => twin.refetch()}
                 onRefresh={handleRefresh}
                 refreshing={refreshTwin.isPending}
+              />
+              <ComponentHistoryTrend
+                states={history.data?.states}
+                isLoading={history.isLoading}
+                isError={history.isError}
+                componentType={effectiveComponentType}
+                onRetry={() => history.refetch()}
+              />
+              <HealthAssessmentPanel
+                key={`${effectiveVehicleId}-${effectiveComponentId}`}
+                vehicleId={effectiveVehicleId}
+                componentId={effectiveComponentId}
+                componentType={effectiveComponentType ?? 'Component'}
               />
               <MaintenanceSummaryCard
                 recommendation={recommendation}

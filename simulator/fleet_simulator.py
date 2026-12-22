@@ -61,9 +61,265 @@ PROFILES = {
 MIN_THICKNESS_MM = 2.0
 TIMEOUT_S = 30
 
+# ---------------------------------------------------------------------------
+# Tire simulation (synthetic assumptions — NOT validated real-world data).
+# Tread depth only decreases (floored at TIRE_MIN_TREAD_MM). Pressure is a
+# bounded per-tick perturbation around nominal (a simplification; a full
+# random-walk with persisted history arrives with tire DB columns in Stage 2).
+# Alignment is a deterministic function of (seed, tick_index) so it stays
+# sticky across restarts without requiring new database columns.
+# ---------------------------------------------------------------------------
+
+TIRE_MIN_TREAD_MM = 1.0
+TIRE_PRESSURE_NOMINAL_PSI = 32.0
+TIRE_PRESSURE_MIN_PSI = 20.0
+TIRE_PRESSURE_MAX_PSI = 50.0
+
+ALIGNMENT_STATES = ("OK", "SUSPECT", "MISALIGNED")
+
+TIRE_PROFILES = {
+    "light": {
+        "wear_lo": 0.002, "wear_hi": 0.006,
+        "mileage_lo": 1.0, "mileage_hi": 3.0,
+        "temp_offset": 0.0,
+    },
+    "moderate": {
+        "wear_lo": 0.005, "wear_hi": 0.012,
+        "mileage_lo": 1.0, "mileage_hi": 5.0,
+        "temp_offset": 0.0,
+    },
+    "heavy": {
+        "wear_lo": 0.010, "wear_hi": 0.022,
+        "mileage_lo": 3.0, "mileage_hi": 8.0,
+        "temp_offset": 5.0,
+    },
+    "aggressive": {
+        "wear_lo": 0.020, "wear_hi": 0.040,
+        "mileage_lo": 4.0, "mileage_hi": 10.0,
+        "temp_offset": 10.0,
+    },
+}
+
+
+def tire_alignment_at(seed, tick_index):
+    """Deterministic alignment state for a 1-based tick index.
+
+    Synthetic assumption: onset thresholds drawn once from the seed; the state
+    is sticky (OK -> SUSPECT -> MISALIGNED) and reproducible across restarts
+    without any persisted column.
+    """
+    import random as _random
+
+    seed = 0 if seed is None else int(seed)
+    n = max(1, int(tick_index))
+    rng = _random.Random(seed ^ 0xA17)
+    onset_suspect = 25 + int(rng.uniform(0, 30))
+    onset_misaligned = onset_suspect + 15 + int(rng.uniform(0, 30))
+    if n >= onset_misaligned:
+        return "MISALIGNED"
+    if n >= onset_suspect:
+        return "SUSPECT"
+    return "OK"
+
+
+class TireState:
+    """Independent per-vehicle tire state (never shared).
+
+    Synthetic simulation assumptions — not validated real-world engineering.
+    """
+
+    def __init__(self, spec, profile, rng, seed=42):
+        self.spec = spec
+        self.profile = profile
+        self.rng = rng
+        self.seed = 42 if seed is None else int(seed)
+        self.tick_index = 0
+        self.tread_depth_mm = float(spec.get("start_tread_mm", 8.0))
+        self.tire_pressure_psi = float(spec.get("start_pressure_psi", TIRE_PRESSURE_NOMINAL_PSI))
+        self.tire_temperature_c = 30.0
+        self.mileage = float(spec.get("start_mileage_km", 0.0))
+        self.alignment_status = "OK"
+
+    def next_reading(self, vehicle_pk, component_pk):
+        p = self.profile
+        self.tick_index += 1
+
+        mileage_step = self.rng.uniform(p["mileage_lo"], p["mileage_hi"])
+        self.mileage += mileage_step
+
+        temperature = (
+            25.0
+            + float(p.get("temp_offset", 0.0))
+            + min(8.0, mileage_step * 1.5)
+            + self.rng.uniform(-3.0, 3.0)
+        )
+        self.tire_temperature_c = temperature
+
+        pressure = (
+            TIRE_PRESSURE_NOMINAL_PSI
+            + self.rng.uniform(-1.5, 1.5)
+            + (temperature - 30.0) * 0.03
+        )
+        self.tire_pressure_psi = max(
+            TIRE_PRESSURE_MIN_PSI, min(TIRE_PRESSURE_MAX_PSI, pressure)
+        )
+
+        self.alignment_status = tire_alignment_at(self.seed, self.tick_index)
+
+        underinflation = max(0.0, (30.0 - self.tire_pressure_psi) / 10.0)
+        misalignment = {"OK": 0.0, "SUSPECT": 0.25, "MISALIGNED": 0.6}[self.alignment_status]
+        temp_factor = max(0.0, (temperature - 25.0) / 100.0)
+        wear = self.rng.uniform(p["wear_lo"], p["wear_hi"])
+        wear *= 1.0 + 0.5 * underinflation + misalignment + temp_factor
+        self.tread_depth_mm = max(
+            TIRE_MIN_TREAD_MM, self.tread_depth_mm - wear
+        )
+
+        return {
+            "vehicle_id": vehicle_pk,
+            "component_id": component_pk,
+            "tread_depth_mm": round(self.tread_depth_mm, 3),
+            "tire_pressure_psi": round(self.tire_pressure_psi, 2),
+            "tire_temperature_c": round(self.tire_temperature_c, 2),
+            "mileage": round(self.mileage, 2),
+            "alignment_status": self.alignment_status,
+        }
+
 
 class FleetError(Exception):
     pass
+
+
+# ---------------------------------------------------------------------------
+# Engine Oil simulation (synthetic assumptions — NOT validated real-world data).
+# Models oil degradation as a function of operating hours, mileage, load, and
+# temperature: contamination rises monotonically (capped at 100%), viscosity
+# falls with shear/contamination (floored), and pressure responds to
+# temperature and degradation. These are plausible synthetic dynamics for
+# building a telemetry foundation, NOT experimentally validated oil
+# degradation equations.
+# ---------------------------------------------------------------------------
+
+OIL_TEMP_NOMINAL_C = 95.0
+OIL_VISCOSITY_NOMINAL_CST = 11.5
+OIL_VISCOSITY_MIN_CST = 4.0
+OIL_VISCOSITY_MAX_CST = 30.0
+OIL_PRESSURE_NOMINAL_BAR = 4.0
+OIL_CONTAMINATION_START_PCT = 0.0
+
+OIL_PROFILES = {
+    "light": {
+        "hours_lo": 0.5, "hours_hi": 1.5,
+        "mileage_lo": 1.0, "mileage_hi": 3.0,
+        "temp_offset": 0.0,
+        "contam_lo": 0.02, "contam_hi": 0.06,
+        "shear_lo": 0.002, "shear_hi": 0.006,
+        "load": 0.4,
+    },
+    "moderate": {
+        "hours_lo": 1.0, "hours_hi": 2.5,
+        "mileage_lo": 1.0, "mileage_hi": 5.0,
+        "temp_offset": 5.0,
+        "contam_lo": 0.04, "contam_hi": 0.10,
+        "shear_lo": 0.004, "shear_hi": 0.010,
+        "load": 0.6,
+    },
+    "heavy": {
+        "hours_lo": 2.0, "hours_hi": 4.0,
+        "mileage_lo": 3.0, "mileage_hi": 8.0,
+        "temp_offset": 10.0,
+        "contam_lo": 0.08, "contam_hi": 0.18,
+        "shear_lo": 0.008, "shear_hi": 0.018,
+        "load": 0.8,
+    },
+    "aggressive": {
+        "hours_lo": 3.0, "hours_hi": 6.0,
+        "mileage_lo": 4.0, "mileage_hi": 10.0,
+        "temp_offset": 15.0,
+        "contam_lo": 0.15, "contam_hi": 0.30,
+        "shear_lo": 0.015, "shear_hi": 0.030,
+        "load": 1.0,
+    },
+}
+
+
+class EngineOilState:
+    """Independent per-vehicle engine oil state (never shared).
+
+    Synthetic simulation assumptions — not validated real-world engineering.
+    """
+
+    def __init__(self, spec, profile, rng, seed=42):
+        self.spec = spec
+        self.profile = profile
+        self.rng = rng
+        self.seed = 42 if seed is None else int(seed)
+        self.tick_index = 0
+        self.oil_viscosity_cst = float(
+            spec.get("start_viscosity_cst", OIL_VISCOSITY_NOMINAL_CST)
+        )
+        self.oil_contamination_pct = float(
+            spec.get("start_contamination_pct", OIL_CONTAMINATION_START_PCT)
+        )
+        self.oil_pressure_bar = float(
+            spec.get("start_pressure_bar", OIL_PRESSURE_NOMINAL_BAR)
+        )
+        self.oil_temperature_c = float(OIL_TEMP_NOMINAL_C)
+        self.engine_hours = float(spec.get("start_engine_hours", 0.0))
+        self.mileage = float(spec.get("start_mileage_km", 0.0))
+
+    def next_reading(self, vehicle_pk, component_pk):
+        p = self.profile
+        self.tick_index += 1
+
+        hours_step = self.rng.uniform(p["hours_lo"], p["hours_hi"])
+        self.engine_hours += hours_step
+
+        mileage_step = self.rng.uniform(p["mileage_lo"], p["mileage_hi"])
+        self.mileage += mileage_step
+
+        load = float(p.get("load", 0.6))
+        temperature = (
+            OIL_TEMP_NOMINAL_C
+            + float(p.get("temp_offset", 0.0))
+            + load * 8.0
+            + self.rng.uniform(-3.0, 3.0)
+        )
+        # Clamp to schema limits so simulated readings always validate.
+        temperature = max(-30.0, min(160.0, temperature))
+        self.oil_temperature_c = temperature
+
+        temp_factor = max(0.0, (temperature - OIL_TEMP_NOMINAL_C) / 40.0)
+        contam_step = self.rng.uniform(p["contam_lo"], p["contam_hi"])
+        contam_step *= 1.0 + temp_factor + 0.5 * load
+        self.oil_contamination_pct = min(
+            100.0, self.oil_contamination_pct + contam_step
+        )
+
+        shear = self.rng.uniform(p["shear_lo"], p["shear_hi"])
+        shear *= 1.0 + (self.oil_contamination_pct / 100.0)
+        self.oil_viscosity_cst = max(
+            OIL_VISCOSITY_MIN_CST, self.oil_viscosity_cst - shear
+        )
+
+        pressure = (
+            OIL_PRESSURE_NOMINAL_BAR
+            - 0.01 * self.oil_contamination_pct
+            - 0.01 * max(0.0, temperature - OIL_TEMP_NOMINAL_C)
+            + self.rng.uniform(-0.15, 0.15)
+        )
+        self.oil_pressure_bar = max(0.0, min(8.0, pressure))
+
+        return {
+            "vehicle_id": vehicle_pk,
+            "component_id": component_pk,
+            "oil_temperature_c": round(self.oil_temperature_c, 2),
+            "oil_viscosity_cst": round(self.oil_viscosity_cst, 3),
+            "oil_pressure_bar": round(self.oil_pressure_bar, 2),
+            "oil_contamination_pct": round(self.oil_contamination_pct, 3),
+            "engine_hours": round(self.engine_hours, 2),
+            "mileage": round(self.mileage, 2),
+        }
 
 
 class VehicleState:
@@ -92,6 +348,153 @@ class VehicleState:
             "temperature": round(temperature, 2),
             "thickness": round(self.thickness, 2),
             "braking_frequency": braking,
+            "mileage": round(self.mileage, 2),
+        }
+
+
+# ---------------------------------------------------------------------------
+# Battery simulation (synthetic assumptions — NOT validated electrochemistry).
+# Models SoC discharge with deterministic scheduled charging, cumulative
+# Equivalent Full Cycles (EFC) from discharged capacity only, gradual
+# resistance growth, and a synthetic linear pack-level voltage relationship.
+# These are plausible synthetic dynamics for building a telemetry foundation,
+# NOT experimentally validated battery equations.
+# ---------------------------------------------------------------------------
+
+BATTERY_SOC_START_PCT = 85.0
+BATTERY_SOC_CHARGE_THRESHOLD_PCT = 25.0
+BATTERY_SOC_CHARGE_TARGET_PCT = 92.0
+BATTERY_SOC_CHARGE_NOISE = 2.0
+BATTERY_TEMP_AMBIENT_C = 25.0
+BATTERY_RESISTANCE_START_MOHM = 45.0
+BATTERY_VOLTAGE_BASE_V = 300.0
+
+BATTERY_PROFILES = {
+    "light": {
+        "discharge_lo": 0.3, "discharge_hi": 0.8,
+        "mileage_lo": 1.0, "mileage_hi": 3.0,
+        "temp_offset": 0.0,
+        "age_lo": 0.002, "age_hi": 0.006,
+        "load": 0.4,
+    },
+    "moderate": {
+        "discharge_lo": 0.6, "discharge_hi": 1.5,
+        "mileage_lo": 1.0, "mileage_hi": 5.0,
+        "temp_offset": 5.0,
+        "age_lo": 0.004, "age_hi": 0.010,
+        "load": 0.6,
+    },
+    "heavy": {
+        "discharge_lo": 1.2, "discharge_hi": 2.5,
+        "mileage_lo": 3.0, "mileage_hi": 8.0,
+        "temp_offset": 10.0,
+        "age_lo": 0.008, "age_hi": 0.018,
+        "load": 0.8,
+    },
+    "aggressive": {
+        "discharge_lo": 2.0, "discharge_hi": 4.0,
+        "mileage_lo": 4.0, "mileage_hi": 10.0,
+        "temp_offset": 15.0,
+        "age_lo": 0.015, "age_hi": 0.030,
+        "load": 1.0,
+    },
+}
+
+
+class BatteryState:
+    """Independent per-vehicle battery state (never shared).
+
+    Synthetic simulation assumptions — not validated electrochemical data.
+    EFC order is mandatory: record SoC, discharge, clamp, accrue EFC from
+    discharged capacity, then evaluate charging. Charging never touches EFC.
+    """
+
+    def __init__(self, spec, profile, rng, seed=42):
+        self.spec = spec
+        self.profile = profile
+        self.rng = rng
+        self.seed = 42 if seed is None else int(seed)
+        self.tick_index = 0
+        self.init_resistance_mohm = float(
+            spec.get("start_resistance_mohm", BATTERY_RESISTANCE_START_MOHM)
+        )
+        self.state_of_charge_pct = float(
+            spec.get("start_soc_pct", BATTERY_SOC_START_PCT)
+        )
+        self.battery_temperature_c = float(BATTERY_TEMP_AMBIENT_C)
+        self.charge_cycles = 0.0
+        self.internal_resistance_mohm = float(self.init_resistance_mohm)
+        self.voltage_v = float(BATTERY_VOLTAGE_BASE_V)
+        self.mileage = float(spec.get("start_mileage_km", 0.0))
+
+    def next_reading(self, vehicle_pk, component_pk):
+        p = self.profile
+        self.tick_index += 1
+
+        mileage_step = self.rng.uniform(p["mileage_lo"], p["mileage_hi"])
+        self.mileage += mileage_step
+
+        # 1-4. Record SoC, discharge, clamp, accrue EFC before charging.
+        soc_before = float(self.state_of_charge_pct)
+        discharge = self.rng.uniform(p["discharge_lo"], p["discharge_hi"])
+        soc_after_discharge = max(0.0, min(100.0, soc_before - discharge))
+        discharged_pct = max(0.0, soc_before - soc_after_discharge)
+        self.charge_cycles += discharged_pct / 100.0
+        soc = soc_after_discharge
+
+        # 5-7. Deterministic scheduled charging, then final clamp.
+        charging = soc < BATTERY_SOC_CHARGE_THRESHOLD_PCT
+        if charging:
+            soc = min(
+                100.0,
+                BATTERY_SOC_CHARGE_TARGET_PCT
+                + self.rng.uniform(-BATTERY_SOC_CHARGE_NOISE,
+                                    BATTERY_SOC_CHARGE_NOISE),
+            )
+        self.state_of_charge_pct = max(0.0, min(100.0, soc))
+
+        load = float(p.get("load", 0.6))
+        temperature = (
+            BATTERY_TEMP_AMBIENT_C
+            + float(p.get("temp_offset", 0.0))
+            + load * 6.0
+            + (8.0 if charging else 0.0)
+            + self.rng.uniform(-2.0, 2.0)
+        )
+        # Clamp to schema limits so simulated readings always validate.
+        temperature = max(-20.0, min(100.0, temperature))
+        self.battery_temperature_c = temperature
+
+        # Bounded non-negative temperature factor for aging.
+        temp_factor = max(0.0, temperature - 25.0) / 100.0
+        aging = self.rng.uniform(p["age_lo"], p["age_hi"])
+        aging *= 1.0 + (self.charge_cycles / 500.0) + temp_factor
+        self.internal_resistance_mohm = max(
+            float(self.init_resistance_mohm),
+            self.internal_resistance_mohm + aging,
+        )
+
+        # Synthetic pack-level voltage from the final SoC and current
+        # temperature/resistance — not an individual cell measurement.
+        resistance_excess = (self.internal_resistance_mohm
+                             - float(self.init_resistance_mohm))
+        voltage = (
+            BATTERY_VOLTAGE_BASE_V
+            + 1.2 * float(self.state_of_charge_pct)
+            - 0.4 * resistance_excess
+            - 0.3 * max(0.0, temperature - 25.0)
+            + self.rng.uniform(-1.5, 1.5)
+        )
+        self.voltage_v = max(0.0, voltage)
+
+        return {
+            "vehicle_id": vehicle_pk,
+            "component_id": component_pk,
+            "state_of_charge_pct": round(self.state_of_charge_pct, 2),
+            "battery_temperature_c": round(self.battery_temperature_c, 2),
+            "charge_cycles": round(self.charge_cycles, 4),
+            "internal_resistance_mohm": round(self.internal_resistance_mohm, 3),
+            "voltage_v": round(self.voltage_v, 2),
             "mileage": round(self.mileage, 2),
         }
 

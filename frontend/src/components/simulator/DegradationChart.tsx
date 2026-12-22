@@ -6,7 +6,7 @@ interface DegradationChartProps {
 }
 
 export function DegradationChart({ readings }: DegradationChartProps) {
-  const values = readings.map((r) => r.thickness).filter((v) => Number.isFinite(v));
+  const values = readings.map((r) => r.thickness).filter((v): v is number => Number.isFinite(v));
   if (values.length < 2) {
     return <p className="text-sm text-slate-500 dark:text-slate-400">Need at least 2 readings to show degradation.</p>;
   }

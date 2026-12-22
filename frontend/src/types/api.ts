@@ -18,17 +18,61 @@ export interface Component {
   created_at: string;
 }
 
+export interface DegradationInfo {
+  available: boolean;
+  value: number | null;
+  metric: string | null;
+  unit: string | null;
+  basis?: string | null;
+  reason?: string | null;
+  details?: Record<string, unknown>;
+}
+
+export interface HealthIndicator {
+  name?: string;
+  value?: number | null;
+  unit?: string | null;
+  basis?: string | null;
+  note?: string;
+  [key: string]: unknown;
+}
+
+export interface AbnormalFlag {
+  code: string;
+  severity?: string;
+  metric?: string;
+  value?: number | null;
+  threshold?: number | null;
+  message?: string;
+}
+
+/** Serialized Digital Twin state (legacy Brake Pad flat keys + additive metadata). */
 export interface DigitalTwin {
   vehicle_id: number;
   component_id: number;
-  health_score: number;
-  degradation_rate: number;
-  temperature: number;
-  thickness: number;
-  braking_frequency: number;
-  mileage: number;
+  health_score: number | null;
+  degradation_rate: number | null;
+  temperature: number | null;
+  thickness: number | null;
+  braking_frequency: number | null;
+  mileage: number | null;
   status: string;
-  last_updated: string;
+  last_updated: string | null;
+  id?: number;
+  component_type?: string | null;
+  health_status?: string | null;
+  health_confidence?: string | null;
+  degradation?: DegradationInfo;
+  health_indicators?: HealthIndicator[];
+  abnormal_flags?: AbnormalFlag[];
+  data_sufficiency?: Record<string, unknown>;
+  quality_flags?: string[];
+  reasons?: string[];
+  explanation?: Record<string, unknown>;
+  assumptions?: string[];
+  strategy?: Record<string, unknown>;
+  telemetry?: Record<string, unknown> | null;
+  data_provenance?: string | null;
 }
 
 export interface DigitalTwinError {
@@ -39,6 +83,41 @@ export type DigitalTwinResponse = DigitalTwin | DigitalTwinError;
 
 export function isDigitalTwinError(value: unknown): value is DigitalTwinError {
   return typeof value === 'object' && value !== null && 'error' in value;
+}
+
+/** A single component entry in the vehicle-level Digital Twin overview. */
+export interface DigitalTwinOverviewComponent {
+  component_id: number;
+  component_type: string;
+  component_serial_number: string | null;
+  has_state: boolean;
+  error?: string;
+  health_score: number | null;
+  health_status: string | null;
+  health_confidence: string | null;
+  status: string | null;
+  degradation: DegradationInfo;
+  health_indicators: HealthIndicator[];
+  abnormal_flags: AbnormalFlag[];
+  data_sufficiency: Record<string, unknown>;
+  quality_flags: string[];
+  last_updated: string | null;
+  digital_twin?: DigitalTwin;
+}
+
+export interface DigitalTwinOverview {
+  vehicle_id: number;
+  vehicle_identifier: string;
+  component_count: number;
+  components: DigitalTwinOverviewComponent[];
+  missing_component_ids: number[];
+}
+
+export interface DigitalTwinHistory {
+  vehicle_id: number;
+  component_id: number;
+  component_type: string;
+  states: DigitalTwin[];
 }
 
 export interface MaintenanceRecommendation {

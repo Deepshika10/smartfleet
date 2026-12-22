@@ -7,9 +7,11 @@ interface VehicleListProps {
   vehicles: Vehicle[];
   selectedId: number | null;
   onSelect: (id: number) => void;
+  /** Optional usage profile label per vehicle_id string (e.g. from simulator config). */
+  profileByVehicleId?: Record<string, string>;
 }
 
-export function VehicleList({ vehicles, selectedId, onSelect }: VehicleListProps) {
+export function VehicleList({ vehicles, selectedId, onSelect, profileByVehicleId }: VehicleListProps) {
   if (vehicles.length === 0) {
     return <p className="text-sm text-slate-500 dark:text-slate-400">No vehicles registered.</p>;
   }
@@ -33,6 +35,7 @@ export function VehicleList({ vehicles, selectedId, onSelect }: VehicleListProps
             </div>
             <div className="mt-1 text-xs text-slate-500 dark:text-slate-400">
               {v.vehicle_model} · {v.mileage.toLocaleString()} km
+              {profileByVehicleId?.[v.vehicle_id] ? ` · ${profileByVehicleId[v.vehicle_id]} profile` : ''}
             </div>
           </button>
         </li>

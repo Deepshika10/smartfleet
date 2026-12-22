@@ -18,6 +18,7 @@ import { EmptyState } from '../components/ui/EmptyState';
 import { Loading } from '../components/ui/Loading';
 import { PageHeader } from '../components/ui/PageHeader';
 import { PredictionControls } from '../components/predictions/PredictionControls';
+import { ComponentPredictionPanel } from '../components/predictions/ComponentPredictionPanel';
 import { PredictionOverviewCards } from '../components/predictions/PredictionOverviewCards';
 import { PredictionStatusBanner } from '../components/predictions/PredictionStatusBanner';
 import { RulIntervalBar } from '../components/predictions/RulIntervalBar';
@@ -33,17 +34,28 @@ export default function PredictionsPage() {
   const selectedComponentId = Number(searchParams.get('component')) || null;
 
   const vehicleList = vehicles.data ?? [];
-  const componentList = (components.data ?? []).filter((c) => c.vehicle_id === selectedVehicleId);
 
   const effectiveVehicleId =
     selectedVehicleId && vehicleList.some((v) => v.id === selectedVehicleId)
       ? selectedVehicleId
       : vehicleList[0]?.id ?? null;
 
+  const componentList = (components.data ?? []).filter(
+    (c) => c.vehicle_id === effectiveVehicleId
+  );
+
   const effectiveComponentId =
     selectedComponentId && componentList.some((c) => c.id === selectedComponentId)
       ? selectedComponentId
       : componentList[0]?.id ?? null;
+
+  const selectedComponent = componentList.find((c) => c.id === effectiveComponentId) ?? null;
+  const selectedComponentType = selectedComponent?.component_type ?? null;
+  const isBrakePad = selectedComponentType === 'Brake Pad';
+  const isGenericComponent =
+    selectedComponentType === 'Tire' ||
+    selectedComponentType === 'Engine Oil' ||
+    selectedComponentType === 'Battery';
 
   // prediction state, isolated per selection
   const [lstmResult, setLstmResult] = useState<LstmPredictionResult | null>(null);
@@ -57,8 +69,17 @@ export default function PredictionsPage() {
   const predictLstm = usePredictLstm();
   const failureProb = useFailureProbability();
   const explainShap = useExplainLstm();
-  const persistedUncertainty = usePersistedRulUncertainty(effectiveVehicleId, effectiveComponentId);
-  const persistedFailure = usePersistedFailureProbability(effectiveVehicleId, effectiveComponentId);
+  // Persisted Brake Pad hooks are disabled for other component types.
+  const persistedUncertainty = usePersistedRulUncertainty(
+    effectiveVehicleId,
+    effectiveComponentId,
+    isBrakePad
+  );
+  const persistedFailure = usePersistedFailureProbability(
+    effectiveVehicleId,
+    effectiveComponentId,
+    isBrakePad
+  );
 
   // Clear results when selection changes
   useEffect(() => {
@@ -227,12 +248,13 @@ export default function PredictionsPage() {
   }
 
   const hasSelection = effectiveVehicleId !== null && effectiveComponentId !== null;
+  const predictionsSupported = selectedComponentType === null || isBrakePad || isGenericComponent;
 
   return (
     <div>
       <PageHeader
         title="Predictions"
-        description="Run LSTM RUL prediction, failure probability, and SHAP explainability for a selected component."
+        description="Run component-specific predictive analytics for Brake Pad, Tire, Engine Oil, or Battery."
       />
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
@@ -257,6 +279,20 @@ export default function PredictionsPage() {
         <div className="lg:col-span-6 space-y-6">
           {!hasSelection ? (
             <EmptyState title="Select a component" description="Choose a vehicle and component to run predictive analysis." />
+          ) : !predictionsSupported ? (
+            <Card title="Predictions not available">
+              <EmptyState
+                title="No predictive models for this component"
+                description={`Predictive analytics are available for Brake Pad, Tire, Engine Oil, and Battery components. Selected component type: ${selectedComponentType}. Manual telemetry and simulator ticks remain fully supported on the Simulator page.`}
+              />
+            </Card>
+          ) : !isBrakePad && isGenericComponent ? (
+            <ComponentPredictionPanel
+              key={`${effectiveVehicleId}-${effectiveComponentId}`}
+              vehicleId={effectiveVehicleId as number}
+              componentId={effectiveComponentId as number}
+              componentType={selectedComponentType as string}
+            />
           ) : (
             <>
               <Card title="Prediction controls">

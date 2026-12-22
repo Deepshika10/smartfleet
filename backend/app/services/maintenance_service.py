@@ -64,6 +64,29 @@ def _latest_assessment(db, vehicle_id, component_id):
     )
 
 
+def _rul_fields_for_scheduling(assessment):
+    """Day-based scheduling rules only accept RUL in days.
+
+    Non-day RUL (Tire km, Engine Oil engine_hours, Battery charge_cycles) is
+    never reinterpreted as days: those fields are suppressed for scheduling and
+    a data-gap note is added. ``None`` is treated as legacy Brake Pad (days).
+    """
+    unit = getattr(assessment, "predicted_rul_unit", None)
+    if unit in (None, "days"):
+        return {
+            "predicted_rul": assessment.predicted_rul,
+            "lower_bound": assessment.lower_bound,
+            "uncertainty": assessment.uncertainty,
+            "upper_bound": assessment.upper_bound,
+        }, None
+    return {
+        "predicted_rul": None,
+        "lower_bound": None,
+        "uncertainty": None,
+        "upper_bound": None,
+    }, f"rul_native_unit:{unit}"
+
+
 def _latest_reading_timestamp(db, vehicle_id, component_id):
     return (
         db.query(func.max(SensorReading.timestamp))
@@ -139,18 +162,25 @@ def run_fleet_schedule(db: Session, stale_seconds=STALE_SECONDS_DEFAULT,
                 "reason": "no_assessment",
             })
             continue
+        rul_fields, unit_note = _rul_fields_for_scheduling(assessment)
+        data_gaps_raw = assessment.data_gaps
+        if unit_note:
+            merged_gaps = _parse(assessment.data_gaps)
+            if unit_note not in merged_gaps:
+                merged_gaps.append(unit_note)
+            data_gaps_raw = _json(merged_gaps)
         evaluation = evaluate_assessment(
             health_status=assessment.health_status,
             failure_probability=assessment.failure_probability,
-            predicted_rul=assessment.predicted_rul,
-            lower_bound=assessment.lower_bound,
-            uncertainty=assessment.uncertainty,
-            upper_bound=assessment.upper_bound,
+            predicted_rul=rul_fields["predicted_rul"],
+            lower_bound=rul_fields["lower_bound"],
+            uncertainty=rul_fields["uncertainty"],
+            upper_bound=rul_fields["upper_bound"],
             confidence=assessment.confidence,
             risk_level=assessment.risk_level,
             digital_twin_health_score=assessment.digital_twin_health_score,
             digital_twin_status=assessment.digital_twin_status,
-            data_gaps_raw=assessment.data_gaps,
+            data_gaps_raw=data_gaps_raw,
             conflict_flags_raw=assessment.conflict_flags,
             created_at=assessment.created_at,
             now=now,
@@ -174,7 +204,7 @@ def run_fleet_schedule(db: Session, stale_seconds=STALE_SECONDS_DEFAULT,
             "evaluation": evaluation,
             "priority_rank": evaluation["priority_rank"],
             "failure_probability": assessment.failure_probability,
-            "predicted_rul": assessment.predicted_rul,
+            "predicted_rul": rul_fields["predicted_rul"],
             "digital_twin_health_score": assessment.digital_twin_health_score,
             "created_at": assessment.created_at,
             "vehicle_id": vehicle.vehicle_id,
